@@ -30,18 +30,21 @@ services:
     volumes: *source
 
   ml-serving:
+    build:
+      context: ../production_models
+      dockerfile: Dockerfile
+    image: travelai-ml-serving:latest
     command:
       - python
       - -m
       - uvicorn
-      - deploy.ml_placeholder:app
+      - travelai_ml.serving.app:app
       - --host
       - 0.0.0.0
       - --port
       - "9000"
-      - --reload
-      - --reload-dir
-      - deploy
     environment:
-      WATCHFILES_FORCE_POLLING: "true"
-    volumes: *source
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ../production_models:/app:ro
+      - ./models_cache:/app/models_cache:ro

@@ -29,6 +29,8 @@ from app.clients.llm_client import LLMClient, make_llm_client
 from app.clients.model_client import ModelClient
 from app.clients.push_client import make_pusher
 from app.clients.routing_client import RoutingClient
+from app.clients.traffic_client import TrafficClient
+from app.clients.weather_client import WeatherClient
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestIdMiddleware, setup_logging
@@ -66,6 +68,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # crowd / safety answers of the real models are cached in Redis (section 5 keys)
         app.state.model_cache = make_model_cache(cfg)
         app.state.models = ModelClient(settings=cfg, cache=app.state.model_cache)
+        app.state.weather = WeatherClient(settings=cfg, cache=app.state.model_cache)
+        app.state.traffic = TrafficClient(settings=cfg, cache=app.state.model_cache)
         app.state.llm = _llm(cfg)
         # language services: ASR_URL / TRANSLATE_URL / TTS_URL when set, else Gemini and gTTS
         app.state.asr = make_asr(cfg, app.state.llm)
@@ -86,6 +90,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.voice_cleanup.cancel()
             app.state.otp.close()
             app.state.models.close()
+            app.state.weather.close()
+            app.state.traffic.close()
             if app.state.model_cache is not None:
                 app.state.model_cache.close()
             await app.state.engine.dispose()

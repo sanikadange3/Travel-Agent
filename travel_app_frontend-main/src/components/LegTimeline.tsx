@@ -7,7 +7,6 @@ import type { BookingDetail, Language, Leg } from '@/types';
 import { formatDistance, formatInr } from '@/utils/format';
 import { formatDurationMin, formatIstTime } from '@/utils/time';
 import { CrowdBadge } from './CrowdBadge';
-import { EstimateTag } from './EstimateTag';
 
 export type TimelineLeg = Omit<Partial<Leg>, 'mode'> &
   Pick<NonNullable<BookingDetail['legs']>[number], 'mode' | 'depart_time' | 'arrive_time'>;
@@ -34,14 +33,12 @@ export function isLegCurrentAtTime(
 export function LegTimeline({
   legs,
   language = 'en',
-  warnings = [],
   highlightCurrentByTime = false,
   nowDate,
 }: LegTimelineProps) {
   const { t } = useTranslation();
   const theme = useAppTheme();
   const units = usePrefsStore((s) => s.units);
-  const trafficUnavailable = warnings.includes('traffic_unavailable');
   const referenceNow = nowDate ?? new Date();
 
   return (
@@ -51,8 +48,6 @@ export function LegTimeline({
         const routeSuffix = leg.route_short_name ? ` ${leg.route_short_name}` : '';
         const fromLabel = leg.from_stop_name ?? leg.from_stop_id ?? leg.stop_name ?? leg.stop_id;
         const toLabel = leg.to_stop_name ?? leg.to_stop_id;
-        const isRoadEtaEstimate =
-          trafficUnavailable && (leg.mode === 'auto' || leg.mode === 'cab');
         const isCurrent = highlightCurrentByTime && isLegCurrentAtTime(leg, referenceNow);
 
         return (
@@ -98,19 +93,24 @@ export function LegTimeline({
                     {formatDurationMin(leg.duration_min, language)}
                   </Text>
                 ) : null}
-                {isRoadEtaEstimate ? (
-                  <EstimateTag testID={`leg-traffic-estimate-${index}`} />
-                ) : null}
               </View>
             </View>
 
             <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>
-              {formatIstTime(leg.depart_time, language)} → {formatIstTime(leg.arrive_time, language)}
+              {t('results.departReach', {
+                depart: formatIstTime(leg.depart_time, language),
+                arrive: formatIstTime(leg.arrive_time, language),
+              })}
             </Text>
 
             {fromLabel || toLabel ? (
               <Text style={[theme.typography.body, { color: theme.colors.text }]}>
-                {toLabel ? `${fromLabel ?? '—'} → ${toLabel}` : fromLabel}
+                {toLabel
+                  ? `${t('routeDetail.boardAt', { stop: fromLabel ?? '—' })} → ${t(
+                      'routeDetail.alightAt',
+                      { stop: toLabel }
+                    )}`
+                  : fromLabel}
               </Text>
             ) : null}
 
@@ -128,23 +128,11 @@ export function LegTimeline({
               {leg.cost_inr !== undefined ? (
                 <View style={styles.topRight}>
                   <Text style={[theme.typography.caption, { color: theme.colors.text }]}>
-                    {formatInr(
-                      leg.cost_inr,
-                      leg.mode === 'auto' || leg.mode === 'cab' || warnings.includes('fare_is_estimate'),
-                      language
-                    )}
+                    {formatInr(leg.cost_inr, false, language)}
                   </Text>
-                  {leg.mode === 'auto' || leg.mode === 'cab' || warnings.includes('fare_is_estimate') ? (
-                    <EstimateTag testID={`leg-fare-estimate-${index}`} />
-                  ) : null}
                 </View>
               ) : null}
-              {leg.crowd_level ? (
-                <CrowdBadge
-                  level={leg.crowd_level}
-                  isEstimate={warnings.includes('crowd_is_estimate')}
-                />
-              ) : null}
+              {leg.crowd_level ? <CrowdBadge level={leg.crowd_level} /> : null}
             </View>
           </View>
         );

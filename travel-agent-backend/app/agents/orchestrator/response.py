@@ -74,11 +74,29 @@ def build_response(state: OrchestratorState, latency_ms: int) -> FinalResponse:
             versions = dict(metrics.model_versions or {})
             if result.rank_model_version:
                 versions.setdefault("rank", result.rank_model_version)
+            enriched_journey = journey
+            if metrics.leg_details:
+                updated_legs = []
+                for leg in journey.legs:
+                    detail = metrics.leg_details.get(leg.leg_id)
+                    if detail is None:
+                        updated_legs.append(leg)
+                    else:
+                        leg_crowd, leg_cost = detail
+                        update_fields: dict[str, object] = {}
+                        if leg_crowd is not None:
+                            update_fields["crowd_level"] = leg_crowd
+                        if leg_cost is not None:
+                            update_fields["cost_inr"] = leg_cost
+                        updated_legs.append(
+                            leg.model_copy(update=update_fields) if update_fields else leg
+                        )
+                enriched_journey = journey.model_copy(update={"legs": updated_legs})
             recommendations.append(
                 Recommendation(
                     rank=len(recommendations) + 1,
                     score=item.score,
-                    journey=journey,
+                    journey=enriched_journey,
                     metrics=metrics.metrics,
                     reasons=item.reasons,
                     model_versions=versions or None,

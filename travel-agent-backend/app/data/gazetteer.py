@@ -149,6 +149,47 @@ _SEARCH = text(
 )
 
 
+GENERIC_PLACE_TOKENS = frozenset(
+    {
+        "college",
+        "school",
+        "institute",
+        "university",
+        "hospital",
+        "station",
+        "chowk",
+        "road",
+        "rd",
+        "marg",
+        "nagar",
+        "society",
+        "sector",
+        "phase",
+        "stop",
+        "gate",
+        "temple",
+        "mandir",
+        "mall",
+        "park",
+        "garden",
+        "colony",
+        "wadi",
+        "peth",
+        "vihar",
+        "bridge",
+        "corner",
+        "depot",
+        "stand",
+        "bus",
+        "metro",
+        "train",
+    }
+)
+
+
+SQLITE_MIN_TOKEN_SIMILARITY = 0.68
+
+
 def _sqlite_similarity(q: str, field: str | None) -> tuple[float, float]:
     """Return (match_mean, best_word) mimicking pg_trgm similarity + word_similarity."""
     if not field:
@@ -158,15 +199,30 @@ def _sqlite_similarity(q: str, field: str | None) -> tuple[float, float]:
         return 0.0, 0.0
     if q == f:
         return 1.0, 1.0
+    tokens = f.split()
+    q_tokens = q.split()
+    specific_q = [t for t in q_tokens if t not in GENERIC_PLACE_TOKENS and len(t) >= 2]
+    if len(q_tokens) >= 2 and specific_q:
+        best_specific = max(
+            (
+                difflib.SequenceMatcher(None, qt, ft).ratio()
+                for qt in specific_q
+                for ft in tokens
+            ),
+            default=0.0,
+        )
+        if best_specific < SQLITE_MIN_TOKEN_SIMILARITY and all(qt not in f for qt in specific_q):
+            return 0.0, 0.0
     whole = difflib.SequenceMatcher(None, q, f).ratio()
     if q in f:
         word = max(0.85, len(q) / max(len(f), 1))
     else:
-        tokens = f.split()
         best_tok = max(
             (difflib.SequenceMatcher(None, q, tok).ratio() for tok in tokens),
             default=0.0,
         )
+        if best_tok < SQLITE_MIN_TOKEN_SIMILARITY and whole < SQLITE_MIN_TOKEN_SIMILARITY:
+            return 0.0, 0.0
         word = max(whole, best_tok)
     return (whole + word) / 2.0, word
 

@@ -42,19 +42,25 @@ describe('JourneyCard component', () => {
     await cleanup();
   });
 
+  const CROWD_TEXT: Record<CrowdLevel, string> = {
+    Low: 'Not crowded · Seats likely',
+    Medium: 'Moderately crowded',
+    High: 'Very crowded · Standing',
+  };
+
   it.each<CrowdLevel>(['Low', 'Medium', 'High'])(
-    'renders crowd level %s with icon and text',
+    'renders crowd level %s with icon and plain-language status',
     async (level) => {
       const rec = makeRecommendation(1, level, false);
       const { getByTestId, getByText } = await render(
         <JourneyCard recommendation={rec} warnings={[]} />
       );
       expect(getByTestId(`crowd-badge-${level}`)).toBeTruthy();
-      expect(getByText(level)).toBeTruthy();
+      expect(getByText(CROWD_TEXT[level])).toBeTruthy();
     }
   );
 
-  it('shows tilde and Estimate tags when estimate flags are present, and hides them when absent (except safety)', async () => {
+  it('never renders tilde or Estimate tags even when estimate warnings are present', async () => {
     const withEstimates = makeRecommendation(1, 'Medium', true);
     const estView = await render(
       <JourneyCard
@@ -62,11 +68,13 @@ describe('JourneyCard component', () => {
         warnings={['crowd_is_estimate', 'delay_is_estimate', 'fare_is_estimate']}
       />
     );
-    expect(estView.getByTestId('journey-cost-j_perf_1').props.children).toBe('~Rs 45');
-    expect(estView.getByTestId('crowd-estimate-tag')).toBeTruthy();
-    expect(estView.getByTestId('time-estimate-tag')).toBeTruthy();
-    expect(estView.getByTestId('fare-estimate-tag')).toBeTruthy();
-    expect(estView.getByTestId('safety-estimate-tag')).toBeTruthy();
+    expect(estView.getByTestId('journey-cost-j_perf_1').props.children).toBe('Rs 45');
+    expect(estView.queryByTestId('crowd-estimate-tag')).toBeNull();
+    expect(estView.queryByTestId('time-estimate-tag')).toBeNull();
+    expect(estView.queryByTestId('fare-estimate-tag')).toBeNull();
+    expect(estView.queryByTestId('safety-estimate-tag')).toBeNull();
+    expect(estView.queryByText(/Estimate/i)).toBeNull();
+    expect(estView.getByText(/Best overall/)).toBeTruthy();
     await cleanup();
 
     const withoutEstimates = makeRecommendation(2, 'Low', false);
@@ -74,11 +82,7 @@ describe('JourneyCard component', () => {
       <JourneyCard recommendation={withoutEstimates} warnings={[]} />
     );
     expect(cleanView.getByTestId('journey-cost-j_perf_2').props.children).toBe('Rs 45');
-    expect(cleanView.queryByTestId('crowd-estimate-tag')).toBeNull();
-    expect(cleanView.queryByTestId('time-estimate-tag')).toBeNull();
-    expect(cleanView.queryByTestId('fare-estimate-tag')).toBeNull();
-    // Safety always carries an Estimate tag per Section 6
-    expect(cleanView.getByTestId('safety-estimate-tag')).toBeTruthy();
+    expect(cleanView.queryByTestId('safety-estimate-tag')).toBeNull();
   });
 
   it('hides p_on_time and shows Leave by when showPOnTime is false', async () => {
@@ -104,10 +108,10 @@ describe('JourneyCard component', () => {
       true,
       'दगडूशेठ हलवाई गणपती - स्वारगेट - शिवाजीनगर जलद बस सेवा १२५'
     );
-    const { getByText } = await render(
+    const { getAllByText, getByText } = await render(
       <JourneyCard recommendation={longMarathi} warnings={['crowd_is_estimate']} language="mr" />
     );
-    expect(getByText(/दगडूशेठ हलवाई गणपती/)).toBeTruthy();
+    expect(getAllByText(/दगडूशेठ हलवाई गणपती/).length).toBeGreaterThanOrEqual(1);
     expect(getByText('सर्वात स्वस्त')).toBeTruthy();
   });
 

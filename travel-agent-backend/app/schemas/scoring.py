@@ -51,6 +51,9 @@ class ScoredJourney(StrictModel):
     # true and the response carries the warning fare_unknown. The Decision agent never lets such
     # a journey look cheap: it is ranked after journeys with a known cost (Backend Guide 10.3).
     _cost_known: bool = PrivateAttr(default=True)
+    _leg_details: dict[str, tuple[CrowdLevel | None, float | None]] = PrivateAttr(
+        default_factory=dict
+    )
 
     @property
     def cost_known(self) -> bool:
@@ -58,3 +61,12 @@ class ScoredJourney(StrictModel):
 
     def mark_cost_unknown(self) -> None:
         self._cost_known = False
+
+    @property
+    def leg_details(self) -> dict[str, tuple[CrowdLevel | None, float | None]]:
+        return self._leg_details
+
+    def set_leg_details(
+        self, details: dict[str, tuple[CrowdLevel | None, float | None]]
+    ) -> None:
+        self._leg_details = details

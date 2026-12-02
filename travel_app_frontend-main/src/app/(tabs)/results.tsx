@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError, planTrip, updatePreferences } from '@/api';
 import { deriveEndpointsFromPlan } from '@/api/adapter';
 import { EmptyOrErrorState } from '@/components/EmptyOrErrorState';
-import { EstimateTag } from '@/components/EstimateTag';
 import { JourneyCard } from '@/components/JourneyCard';
 import { NextBusSheet } from '@/components/NextBusSheet';
 import { WarningsBanner } from '@/components/WarningsBanner';
@@ -19,8 +18,9 @@ import { useAppTheme } from '@/theme';
 import type { Language, Recommendation, Weights } from '@/types';
 import { playRemoteAudio, type SafeAudioPlayer } from '@/utils/audio';
 import { DEFAULT_CITY_LOCATION } from '@/utils/cities';
-import { mapRemovedReasonCode } from '@/utils/format';
+import { formatInr, mapRemovedReasonCode } from '@/utils/format';
 import { buildFormPlanRequest } from '@/utils/planRequest';
+import { formatDurationMin } from '@/utils/time';
 
 type ResultsTab = 'ranked' | 'removed';
 
@@ -88,10 +88,20 @@ export default function ResultsScreen() {
         showPOnTime={showPOnTime}
         latestSafeDeparture={lastResponse?.latest_safe_departure ?? null}
         language={language}
+        originLabel={origin?.name}
+        destinationLabel={destination?.name}
         onSelect={handleSelectJourney}
       />
     ),
-    [lastResponse?.warnings, lastResponse?.latest_safe_departure, showPOnTime, language, handleSelectJourney]
+    [
+      lastResponse?.warnings,
+      lastResponse?.latest_safe_departure,
+      showPOnTime,
+      language,
+      origin?.name,
+      destination?.name,
+      handleSelectJourney,
+    ]
   );
 
   const replanWithOverrides = async (
@@ -215,6 +225,28 @@ export default function ResultsScreen() {
 
   const recommendations = lastResponse.recommendations;
   const removed = lastResponse.removed;
+  const bestRec = recommendations[0];
+  const cheapestRec =
+    recommendations.length > 0
+      ? recommendations.reduce((best, r) =>
+          r.metrics.total_cost_inr < best.metrics.total_cost_inr ? r : best
+        )
+      : undefined;
+  const fastestRec =
+    recommendations.length > 0
+      ? recommendations.reduce((best, r) =>
+          r.metrics.time_min_p50 < best.metrics.time_min_p50 ? r : best
+        )
+      : undefined;
+  const quickModeLabel = (rec: Recommendation) =>
+    rec.journey.legs
+      .filter((l) => l.mode !== 'walk')
+      .map((l) =>
+        l.route_short_name
+          ? `${t(`modes.${l.mode}`, { defaultValue: l.mode })} ${l.route_short_name}`
+          : t(`modes.${l.mode}`, { defaultValue: l.mode })
+      )
+      .join(' + ') || t('modes.walk');
   const isNoRouteState =
     recommendations.length === 0 ||
     recommendations.some((rec) =>
@@ -409,6 +441,62 @@ export default function ResultsScreen() {
         </View>
       ) : null}
 
+      {/* Quick comparison strip: Best overall, Cheapest, Fastest */}
+      {bestRec && cheapestRec && fastestRec ? (
+        <View
+          testID="results-quick-picks"
+          style={[
+            styles.explanationCard,
+            {
+              flexDirection: 'column',
+              alignItems: 'stretch',
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.md,
+              padding: theme.spacing.md,
+              gap: 6,
+            },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => handleSelectJourney(bestRec.journey.journey_id)}
+          >
+            <Text style={[theme.typography.label, { color: theme.colors.primary }]}>
+              {t('results.summaryBest', {
+                label: `#${bestRec.rank} ${quickModeLabel(bestRec)}`,
+                time: formatDurationMin(bestRec.metrics.time_min_p50, language),
+                cost: formatInr(bestRec.metrics.total_cost_inr, false, language),
+              })}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => handleSelectJourney(cheapestRec.journey.journey_id)}
+          >
+            <Text style={[theme.typography.caption, { color: theme.colors.success }]}>
+              {t('results.summaryCheapest', {
+                label: `#${cheapestRec.rank} ${quickModeLabel(cheapestRec)}`,
+                cost: formatInr(cheapestRec.metrics.total_cost_inr, false, language),
+                time: formatDurationMin(cheapestRec.metrics.time_min_p50, language),
+              })}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => handleSelectJourney(fastestRec.journey.journey_id)}
+          >
+            <Text style={[theme.typography.caption, { color: theme.colors.text }]}>
+              {t('results.summaryFastest', {
+                label: `#${fastestRec.rank} ${quickModeLabel(fastestRec)}`,
+                time: formatDurationMin(fastestRec.metrics.time_min_p50, language),
+                cost: formatInr(fastestRec.metrics.total_cost_inr, false, language),
+              })}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Next-bus strip when next_bus_advice exists */}
       {lastResponse.next_bus_advice ? (
         <Pressable
@@ -431,10 +519,6 @@ export default function ResultsScreen() {
                 ? t('results.nextBusWait', { min: lastResponse.next_bus_advice.wait_min ?? 0 })
                 : t('results.nextBusTakeNow')}
             </Text>
-            {lastResponse.warnings.includes('live_bus_missing') ||
-              lastResponse.next_bus_advice.reason_code === 'estimate_from_schedule' ? (
-              <EstimateTag testID="results-nextbus-schedule-tag" variant="schedule_based" />
-            ) : null}
           </View>
           <Text style={[theme.typography.caption, { color: theme.colors.primary }]}>
             {t('results.nextBusView')} →

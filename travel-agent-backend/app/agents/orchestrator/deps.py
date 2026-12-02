@@ -26,8 +26,10 @@ from app.clients.geocoder_client import GeocoderClient
 from app.clients.llm_client import LLMClient
 from app.clients.model_client import ModelClient
 from app.clients.routing_client import RoutingClient
+from app.clients.traffic_client import TrafficClient
 from app.clients.translate_client import Translator
 from app.clients.tts_client import TTSClient
+from app.clients.weather_client import WeatherClient
 from app.core.config import Settings, get_settings
 from app.schemas.request import UserDefaults
 
@@ -53,6 +55,8 @@ class Deps:
     asr: ASRClient | None = None
     translator: Translator | None = None
     tts: TTSClient | None = None
+    weather: WeatherClient | None = None
+    traffic: TrafficClient | None = None
     voice_replies: bool = False  # the user's preference; spoken only when VOICE_ENABLED too
     # OTP leg shapes of this request: filled by the Route planner and Last-mile, read by display
     shapes: LegShapes = field(default_factory=LegShapes)

@@ -18,6 +18,7 @@ import json
 import logging
 from dataclasses import asdict, dataclass
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import redis.asyncio as redis
@@ -44,6 +45,9 @@ class GeocodeResult:
         return asdict(self)
 
 
+MAPBOX_GEOCODE_URL = "https://api.mapbox.com/geocoding/v5/mapbox.places"
+
+
 class GeocoderClient:
     def __init__(
         self,
@@ -52,20 +56,81 @@ class GeocoderClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         cfg = settings or get_settings()
+        self._mapbox_key = cfg.traffic_api_key.strip()
+        self._custom_transport = transport is not None
         self._http = httpx.AsyncClient(
             base_url=cfg.geocoder_url.rstrip("/"),
             timeout=httpx.Timeout(cfg.geocoder_timeout_ms / 1000.0),
             headers={"User-Agent": USER_AGENT},
             transport=transport,
         )
+        self._mapbox_http = httpx.AsyncClient(
+            timeout=httpx.Timeout(cfg.geocoder_timeout_ms / 1000.0),
+            headers={"User-Agent": USER_AGENT},
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()
+        await self._mapbox_http.aclose()
+
+    async def _search_mapbox(
+        self, query: str, *, city: City | None, lang: str = "en", limit: int = 5
+    ) -> list[GeocodeResult]:
+        if not self._mapbox_key or self._custom_transport:
+            return []
+        params: dict[str, Any] = {
+            "access_token": self._mapbox_key,
+            "country": "in",
+            "limit": limit,
+            "language": lang,
+            "types": "poi,neighborhood,locality,place,address,district",
+        }
+        if city is not None:
+            box = CITIES[city].bbox
+            params["bbox"] = f"{box.min_lon},{box.min_lat},{box.max_lon},{box.max_lat}"
+            params["proximity"] = f"{CITIES[city].center_lon},{CITIES[city].center_lat}"
+        try:
+            url = f"{MAPBOX_GEOCODE_URL}/{quote(query, safe='')}.json"
+            response = await self._mapbox_http.get(url, params=params)
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("mapbox geocoder failed: %s", exc)
+            return []
+
+        results: list[GeocodeResult] = []
+        for feat in payload.get("features") or []:
+            center = feat.get("center") or []
+            if not isinstance(center, list) or len(center) < 2:
+                continue
+            try:
+                lon, lat = float(center[0]), float(center[1])
+            except (TypeError, ValueError):
+                continue
+            found_city = city_for_point(lat, lon)
+            if found_city is None or (city is not None and found_city != city):
+                continue
+            parts = [
+                p.strip()
+                for p in str(feat.get("place_name") or feat.get("text") or "").split(",")
+                if p.strip() and p.strip().lower() not in {"india", "maharashtra"}
+            ]
+            name = ", ".join(parts[:2]) if parts else str(feat.get("text") or "").strip()
+            if not name:
+                continue
+            place_types = feat.get("place_type") or []
+            kind = str(place_types[0] if place_types else "place")
+            results.append(GeocodeResult(name, lat, lon, kind, found_city.value))
+        return results
 
     async def search(
         self, query: str, *, city: City | None, lang: str = "en", limit: int = 5
     ) -> list[GeocodeResult]:
         """Places for `query` inside `city` (or any supported city); [] on any failure."""
+        mapbox_hits = await self._search_mapbox(query, city=city, lang=lang, limit=limit)
+        if mapbox_hits:
+            return mapbox_hits
+
         params: dict[str, Any] = {
             "q": query,
             "format": "jsonv2",
@@ -93,7 +158,16 @@ class GeocoderClient:
             found_city = city_for_point(lat, lon)
             if found_city is None or (city is not None and found_city != city):
                 continue  # outside the cities we route in
-            name = str(row.get("name") or row.get("display_name") or "").split(",")[0].strip()
+            explicit_name = str(row.get("name") or "").strip()
+            if explicit_name:
+                name = explicit_name
+            else:
+                parts = [
+                    p.strip()
+                    for p in str(row.get("display_name") or "").split(",")
+                    if p.strip()
+                ]
+                name = ", ".join(parts[:2])
             if name:
                 kind = str(row.get("type") or row.get("category") or "place")
                 results.append(GeocodeResult(name, lat, lon, kind, found_city.value))

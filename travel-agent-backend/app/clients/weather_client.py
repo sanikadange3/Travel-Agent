@@ -1,25 +1,29 @@
 """Weather for the model inputs: {"rain_mm": ..., "temp_c": ...} per city and hour, or None.
 
-STUB for now: no weather API is wired up (WEATHER_API_KEY), so every lookup returns None, which
-the model contracts allow ("weather unknown"); the rule-based stubs then assume no rain.
-
-The cache around the provider is already in place (Backend Guide section 5): at() reads
-weather:{city}:{hour} in Redis first (hour = the IST calendar hour, e.g. 2026-11-24T08), calls
-the provider only on a miss and stores its answer for 1 h. "Unknown" (None) is never stored, so
-a provider outage is not remembered for an hour. The stub skips Redis altogether (nothing to
-fetch, nothing to save). The real client only has to implement _fetch() and set is_stub False;
-callers already ask once per distinct (city, hour), so nothing changes for them.
-A cache failure is a miss (ModelCache never raises).
+Uses Open-Meteo (free, no key needed) when WEATHER_ENABLED=true, or OpenWeatherMap when
+WEATHER_API_KEY is set. Cached in Redis/memory under weather:{city}:{hour} for 1 h.
+When both WEATHER_ENABLED is false and WEATHER_API_KEY is empty (default offline/test mode),
+stays stubbed and returns None.
 """
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import TypedDict
 
+import httpx
+
 from app.core.config import Settings, get_settings
 from app.data.model_cache import WEATHER_TTL_S, ModelCache, weather_key
-from app.schemas.common import City
+from app.schemas.common import IST, City
+from app.utils.geo import CITIES
+
+log = logging.getLogger(__name__)
+
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+OPENWEATHER_URL = "https://api.openweathermap.org/data/2.5/weather"
+WEATHER_TIMEOUT_S = 0.8
 
 
 class Weather(TypedDict):
@@ -29,14 +33,23 @@ class Weather(TypedDict):
 
 class WeatherClient:
     def __init__(
-        self, *, settings: Settings | None = None, cache: ModelCache | None = None
+        self,
+        *,
+        settings: Settings | None = None,
+        cache: ModelCache | None = None,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.cache = cache
-        self.is_stub = True  # becomes False when _fetch() calls a real provider
+        self._api_key = self.settings.weather_api_key.strip()
+        self.is_stub = not (self.settings.weather_enabled or bool(self._api_key))
+        self._http = httpx.Client(timeout=WEATHER_TIMEOUT_S, transport=transport)
+
+    def close(self) -> None:
+        self._http.close()
 
     def at(self, city: City | str, when: datetime) -> Weather | None:
-        """Weather in `city` around `when`; None = unknown (the stub always says so)."""
+        """Weather in `city` around `when`; None = unknown."""
         if self.is_stub:
             return None
         name = City(city).value
@@ -46,11 +59,76 @@ class WeatherClient:
             return Weather(rain_mm=float(cached["rain_mm"]), temp_c=float(cached["temp_c"]))
         found = self._fetch(name, when)
         if found is not None and self.cache is not None:
-            self.cache.set(key, found, WEATHER_TTL_S)
+            self.cache.set(key, dict(found), WEATHER_TTL_S)
         return found
 
     def _fetch(self, city: str, when: datetime) -> Weather | None:
-        """The provider call (not wired up yet: unknown)."""
+        coords = CITIES.get(City(city))
+        if coords is None:
+            return None
+        try:
+            if self._api_key:
+                resp = self._http.get(
+                    OPENWEATHER_URL,
+                    params={
+                        "lat": coords.center_lat,
+                        "lon": coords.center_lon,
+                        "appid": self._api_key,
+                        "units": "metric",
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                temp = float(data["main"]["temp"])
+                rain_obj = data.get("rain") or {}
+                rain = float(rain_obj.get("1h") or rain_obj.get("3h") or 0.0)
+                return Weather(rain_mm=max(0.0, round(rain, 2)), temp_c=round(temp, 1))
+
+            resp = self._http.get(
+                OPEN_METEO_URL,
+                params={
+                    "latitude": coords.center_lat,
+                    "longitude": coords.center_lon,
+                    "hourly": "temperature_2m,precipitation",
+                    "current": "temperature_2m,precipitation",
+                    "timezone": "Asia/Kolkata",
+                    "forecast_days": 3,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            target_hour = when.astimezone(IST).strftime("%Y-%m-%dT%H:00")
+            hourly = data.get("hourly") or {}
+            times = hourly.get("time") or []
+            temps = hourly.get("temperature_2m") or []
+            rains = hourly.get("precipitation") or []
+            if self.cache is not None:
+                for t_iso, temp_val, rain_val in zip(times, temps, rains, strict=False):
+                    if isinstance(t_iso, str) and len(t_iso) >= 13:
+                        hour_key = f"weather:{city}:{t_iso[:13]}"
+                        self.cache.set(
+                            hour_key,
+                            {
+                                "rain_mm": max(0.0, round(float(rain_val), 2)),
+                                "temp_c": round(float(temp_val), 1),
+                            },
+                            WEATHER_TTL_S,
+                        )
+            if target_hour in times:
+                idx = times.index(target_hour)
+                if idx < len(temps) and idx < len(rains):
+                    return Weather(
+                        rain_mm=max(0.0, round(float(rains[idx]), 2)),
+                        temp_c=round(float(temps[idx]), 1),
+                    )
+            cur = data.get("current") or {}
+            if "temperature_2m" in cur:
+                return Weather(
+                    rain_mm=max(0.0, round(float(cur.get("precipitation") or 0.0), 2)),
+                    temp_c=round(float(cur["temperature_2m"]), 1),
+                )
+        except Exception as exc:  # noqa: BLE001 - weather failure never blocks planning
+            log.warning("weather fetch failed for %s: %s", city, exc)
         return None
 
 

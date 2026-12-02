@@ -10,9 +10,9 @@ import {
 } from '@/utils/format';
 
 describe('format utility', () => {
-  it('formats INR with and without estimate tilde', () => {
+  it('formats INR cleanly without tilde prefix', () => {
     expect(formatInr(35, false, 'en')).toBe('Rs 35');
-    expect(formatInr(35, true, 'en')).toBe('~Rs 35');
+    expect(formatInr(35, true, 'en')).toBe('Rs 35');
   });
 
   it('formats distances in m and km', () => {

@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +27,11 @@ import { useAppTheme } from '@/theme';
 import type { LatLon, PlaceRef, PlanRequest } from '@/types';
 import { getMicPermissionStatus } from '@/utils/audio';
 import { DEFAULT_CITY_LOCATION, isInsideSupportedCities } from '@/utils/cities';
+import {
+  detectCurrentGps,
+  haversineDistanceM,
+  mentionsCurrentLocation,
+} from '@/utils/location';
 import {
   buildFormPlanRequest,
   buildTextPlanRequest,
@@ -84,6 +88,7 @@ export default function PlanScreen() {
   const [audioUnavailable, setAudioUnavailable] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [userLocation, setUserLocation] = useState<LatLon>({ ...DEFAULT_CITY_LOCATION });
+  const [hasLiveGps, setHasLiveGps] = useState(false);
   const [weightsOpen, setWeightsOpen] = useState(false);
   const [formValidation, setFormValidation] = useState<string | null>(null);
   const [chatText, setChatText] = useState('');
@@ -130,19 +135,10 @@ export default function PlanScreen() {
   useEffect(() => {
     let active = true;
     async function detectLocationAndMic() {
-      try {
-        const perm = await Location.getForegroundPermissionsAsync();
-        if (perm.status === 'granted') {
-          const pos = await Location.getCurrentPositionAsync({});
-          if (active) {
-            setUserLocation({
-              lat: pos.coords.latitude,
-              lon: pos.coords.longitude,
-            });
-          }
-        }
-      } catch {
-        // Keep Pune fallback coordinates
+      const gps = await detectCurrentGps(false);
+      if (active && gps.coords) {
+        setUserLocation(gps.coords);
+        setHasLiveGps(true);
       }
 
       try {
@@ -166,7 +162,11 @@ export default function PlanScreen() {
 
   useEffect(() => {
     setOriginDraft(origin?.name ?? '');
-  }, [origin]);
+    if (origin && origin.name === t('plan.myLocation')) {
+      setUserLocation({ lat: origin.lat, lon: origin.lon });
+      setHasLiveGps(true);
+    }
+  }, [origin, t]);
 
   useEffect(() => {
     setDestinationDraft(destination?.name ?? '');
@@ -290,42 +290,86 @@ export default function PlanScreen() {
       return;
     }
 
+    let activeUserLocation = userLocation;
     let resolvedOrigin = effectiveOrigin;
     let resolvedDestination = effectiveDestination;
+    const originIsMyLocation =
+      resolvedOrigin.name === t('plan.myLocation') || (!origin && !originDraft.trim());
+
+    if (!env.USE_MOCK && originIsMyLocation && !hasLiveGps) {
+      const gps = await detectCurrentGps(true);
+      if (!gps.coords) {
+        setFormValidation(t('places.locationDenied'));
+        return;
+      }
+      activeUserLocation = gps.coords;
+      setUserLocation(gps.coords);
+      setHasLiveGps(true);
+      resolvedOrigin = {
+        name: t('plan.myLocation'),
+        lat: gps.coords.lat,
+        lon: gps.coords.lon,
+      };
+    }
 
     if (!env.USE_MOCK) {
-      const resolveTypedPlace = async (place: PlaceRef): Promise<PlaceRef> => {
+      const resolveTypedPlace = async (
+        place: PlaceRef
+      ): Promise<{ place?: PlaceRef; error?: string }> => {
         if (place.place_id || place.name === t('plan.myLocation') || place.name.trim().length < 2) {
-          return place;
+          return { place };
         }
         try {
           const found = await suggestPlaces({
             q: place.name.trim(),
             lang: language,
-            lat: userLocation.lat,
-            lon: userLocation.lon,
+            lat: activeUserLocation.lat,
+            lon: activeUserLocation.lon,
           });
+          if (found.suggestions.length >= 2) {
+            const first = found.suggestions[0];
+            const second = found.suggestions[1];
+            const distM = haversineDistanceM(
+              { lat: first.lat, lon: first.lon },
+              { lat: second.lat, lon: second.lon }
+            );
+            const firstHead = first.name.split(',')[0].trim().toLowerCase();
+            const secondHead = second.name.split(',')[0].trim().toLowerCase();
+            if (distM > 3000 && firstHead !== secondHead) {
+              return { error: `${t('places.ambiguousMatches')} (${first.name} / ${second.name})` };
+            }
+          }
           const best = found.suggestions[0];
           if (best) {
             return {
-              place_id: best.place_id,
-              name: best.name,
-              lat: best.lat,
-              lon: best.lon,
+              place: {
+                place_id: best.place_id,
+                name: best.name,
+                lat: best.lat,
+                lon: best.lon,
+              },
             };
           }
+          return { error: t('places.addressNotFound', { address: place.name }) };
         } catch {
-          // Keep current coordinates if suggestion lookup fails
+          return { place };
         }
-        return place;
       };
 
       const [nextO, nextD] = await Promise.all([
         resolveTypedPlace(resolvedOrigin),
         resolveTypedPlace(resolvedDestination),
       ]);
-      resolvedOrigin = nextO;
-      resolvedDestination = nextD;
+      if (nextO.error) {
+        setFormValidation(nextO.error);
+        return;
+      }
+      if (nextD.error) {
+        setFormValidation(nextD.error);
+        return;
+      }
+      if (nextO.place) resolvedOrigin = nextO.place;
+      if (nextD.place) resolvedDestination = nextD.place;
     }
 
     if (!isInsideSupportedCities(resolvedOrigin.lat, resolvedOrigin.lon)) {
@@ -345,7 +389,7 @@ export default function PlanScreen() {
       maxCostInr: activeConstraints.max_cost_inr,
       maxWalkM: activeConstraints.max_walk_m ?? defaultMaxWalkM,
       languageHint: language,
-      userLocation,
+      userLocation: activeUserLocation,
       weights,
       nightMode,
     });
@@ -363,7 +407,19 @@ export default function PlanScreen() {
       return;
     }
 
-    if (!isInsideSupportedCities(effectiveOrigin.lat, effectiveOrigin.lon)) {
+    let activeUserLocation = userLocation;
+    if (!env.USE_MOCK && mentionsCurrentLocation(text) && !hasLiveGps) {
+      const gps = await detectCurrentGps(true);
+      if (!gps.coords) {
+        setFormValidation(t('places.locationDenied'));
+        return;
+      }
+      activeUserLocation = gps.coords;
+      setUserLocation(gps.coords);
+      setHasLiveGps(true);
+    }
+
+    if (!isInsideSupportedCities(activeUserLocation.lat, activeUserLocation.lon)) {
       setFormValidation(t('errors.outsideCities'));
       return;
     }
@@ -374,7 +430,7 @@ export default function PlanScreen() {
       requestId: activeRequestId,
       text,
       languageHint: language,
-      userLocation,
+      userLocation: activeUserLocation,
       weights,
       includeSliderWeights: slidersModified,
       nightMode,

@@ -34,8 +34,10 @@ from app.clients.geocoder_client import GeocoderClient
 from app.clients.llm_client import LLMClient
 from app.clients.model_client import ModelClient
 from app.clients.routing_client import RoutingClient
+from app.clients.traffic_client import TrafficClient
 from app.clients.translate_client import Translator
 from app.clients.tts_client import TTSClient
+from app.clients.weather_client import WeatherClient
 from app.core.errors import AppError
 from app.data.models import UserPreferences
 from app.data.plans import finished_response, save_plan
@@ -59,6 +61,8 @@ class PlanClients:
     asr: ASRClient | None = None  # None: voice requests are asked to type
     translator: Translator | None = None  # None: Hindi / Marathi text is parsed as it is
     tts: TTSClient | None = None  # None: no spoken reply (tts_failed when one was wanted)
+    weather: WeatherClient | None = None
+    traffic: TrafficClient | None = None
 
 
 def get_plan_clients(request: Request) -> PlanClients:
@@ -72,6 +76,8 @@ def get_plan_clients(request: Request) -> PlanClients:
         asr=getattr(request.app.state, "asr", None),
         translator=getattr(request.app.state, "translator", None),
         tts=getattr(request.app.state, "tts", None),
+        weather=getattr(request.app.state, "weather", None),
+        traffic=getattr(request.app.state, "traffic", None),
     )
 
 
@@ -153,6 +159,8 @@ async def post_plan(
         asr=clients.asr,
         translator=clients.translator,
         tts=clients.tts,
+        weather=clients.weather,
+        traffic=clients.traffic,
         voice_replies=voice_replies,
     )
     outcome = await orchestrator.execute(plan, deps=deps)

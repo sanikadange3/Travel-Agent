@@ -292,6 +292,33 @@
           "default": null,
           "description": "display only (O3)",
           "title": "Route Short Name"
+        },
+        "crowd_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CrowdLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "display only (O3)"
+        },
+        "cost_inr": {
+          "anyOf": [
+            {
+              "description": "amount in INR",
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "display only (O3)",
+          "title": "Cost Inr"
         }
       },
       "required": [

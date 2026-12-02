@@ -174,6 +174,22 @@ async def resolve(
             results = []
         if results:
             first = results[0]
+            if len(results) >= 2:
+                second = results[1]
+                first_head = first.name.split(",")[0].strip().lower()
+                second_head = second.name.split(",")[0].strip().lower()
+                q_norm = query.lower()
+                first_tokens = {w.strip() for w in first.name.lower().replace(",", " ").split() if len(w) >= 4}
+                second_tokens = {w.strip() for w in second.name.lower().replace(",", " ").split() if len(w) >= 4}
+                first_only_matched = any(tok in q_norm and tok not in second_tokens for tok in first_tokens)
+                dist_m = haversine_m(first.lat, first.lon, second.lat, second.lon)
+                if dist_m > 3000.0 and first_head != second_head and not first_only_matched:
+                    return Resolved(
+                        None,
+                        question=Question(
+                            "clarify.place_ambiguous", {"a": first.name, "b": second.name}
+                        ),
+                    )
             place = Place(name=first.name, lat=first.lat, lon=first.lon)
             return Resolved(place, GEOCODER_QUALITY, source="geocoder")
     return Resolved(None, question=Question("clarify.place_not_found", {"place": mention.text}))

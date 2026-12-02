@@ -246,14 +246,14 @@ describe('Phase 5: Chat, Voice, Clarify, Warnings, S09 Next-bus & S10 What-if', 
     });
   });
 
-  it('WarningsBanner renders all Section 8 warning categories accurately', async () => {
+  it('WarningsBanner ignores estimate warnings and shows actionable warnings cleanly', async () => {
     const debugSpy = jest.spyOn(console, 'debug').mockImplementation(() => {});
     const { getByText, queryByText } = await render(
       <WarningsBanner
         warnings={['crowd_is_estimate', 'llm_parse_failed', 'brand_new_code_77']}
       />
     );
-    expect(getByText('Some values are estimates.')).toBeTruthy();
+    expect(queryByText('Some values are estimates.')).toBeNull();
     expect(getByText('We could not fully understand. Please check the chips.')).toBeTruthy();
     expect(getByText('Some live details may be limited.')).toBeTruthy();
     expect(queryByText('brand_new_code_77')).toBeNull();
@@ -263,7 +263,7 @@ describe('Phase 5: Chat, Voice, Clarify, Warnings, S09 Next-bus & S10 What-if', 
     );
   });
 
-  it('S09 Next-bus advisor: shows 4 buses, decision banner, and softer schedule-based wording when estimate_from_schedule', async () => {
+  it('S09 Next-bus advisor: shows 4 buses, decision banner, and softer schedule-based wording without Estimate pills', async () => {
     usePlanStore.setState({ lastResponse: planOkFixture as PlanResponse });
     const okView = await render(<NextBusScreen />);
     expect(okView.getByText('Wait 8 more minutes')).toBeTruthy();
@@ -284,7 +284,7 @@ describe('Phase 5: Chat, Voice, Clarify, Warnings, S09 Next-bus & S10 What-if', 
       },
     });
     const schedView = await render(<NextBusPanel />);
-    expect(schedView.getByTestId('nextbus-schedule-tag')).toBeTruthy();
+    expect(schedView.queryByTestId('nextbus-schedule-tag')).toBeNull();
     expect(schedView.getByText(/Schedule suggests waiting/)).toBeTruthy();
   });
 

@@ -2,7 +2,6 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '@/theme';
-import { EstimateTag } from './EstimateTag';
 
 export interface SafetyChipProps {
   score: number;
@@ -20,7 +19,7 @@ export function SafetyChip({ score, factors }: SafetyChipProps) {
       style={styles.wrapper}
       testID="safety-chip"
       accessible
-      accessibilityLabel={`${labelText}, ${t('common.estimate')}${
+      accessibilityLabel={`${labelText}${
         factors && factors.length > 0 ? `, ${factors.map((f) => f.replace(/_/g, ' ')).join(', ')}` : ''
       }`}
     >
@@ -45,7 +44,6 @@ export function SafetyChip({ score, factors }: SafetyChipProps) {
             {labelText}
           </Text>
         </View>
-        <EstimateTag testID="safety-estimate-tag" />
       </View>
       {factors && factors.length > 0 ? (
         <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>

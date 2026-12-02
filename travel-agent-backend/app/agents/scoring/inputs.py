@@ -38,6 +38,7 @@ UNKNOWN_POSITION = (1, 2)  # stop_sequence / stops_total when the planner gave n
 
 Item = dict[str, Any]
 WeatherFn = Callable[[str, datetime], Weather | None]
+TrafficFn = Callable[[tuple[float, float], tuple[float, float], datetime], float | None]
 
 
 @dataclass(frozen=True)
@@ -148,7 +149,13 @@ def delay_item(
     }
 
 
-def eta_item(city: str, leg: Leg, ctx: ScoringContext, weather: Weather | None) -> Item | None:
+def eta_item(
+    city: str,
+    leg: Leg,
+    ctx: ScoringContext,
+    weather: Weather | None,
+    api_eta_min: float | None = None,
+) -> Item | None:
     origin, destination = _point(leg.from_), _point(leg.to)
     if origin is None or destination is None:
         return None
@@ -159,7 +166,7 @@ def eta_item(city: str, leg: Leg, ctx: ScoringContext, weather: Weather | None) 
         "destination": destination,
         "departure_time": _iso(leg.depart),
         "distance_km": round(leg.distance_m / 1000.0, 2),
-        "api_eta_min": None,  # traffic_client not built: the model/stub uses distance
+        "api_eta_min": api_eta_min,
         "weather": weather,
         "is_holiday": ctx.day(city, leg.depart).is_holiday,
     }
@@ -200,15 +207,35 @@ def build_batches(
     default_slack_min: float,
     ctx: ScoringContext,
     weather_at: WeatherFn,
+    traffic_at: TrafficFn | None = None,
 ) -> BatchPlan:
     plan = BatchPlan()
     weather_cache: dict[tuple[str, str], Weather | None] = {}
+    traffic_cache: dict[tuple[float, float, float, float, str], float | None] = {}
 
     def weather(city: str, when: datetime) -> Weather | None:
         key = (city, when.astimezone(IST).strftime("%Y-%m-%dT%H"))  # once per city and hour
         if key not in weather_cache:
             weather_cache[key] = weather_at(city, when)
         return weather_cache[key]
+
+    def traffic_eta(leg: Leg) -> float | None:
+        if traffic_at is None or leg.from_.lat is None or leg.from_.lon is None:
+            return None
+        if leg.to.lat is None or leg.to.lon is None:
+            return None
+        key = (
+            round(leg.from_.lat, 3),
+            round(leg.from_.lon, 3),
+            round(leg.to.lat, 3),
+            round(leg.to.lon, 3),
+            leg.depart.astimezone(IST).strftime("%Y-%m-%dT%H"),
+        )
+        if key not in traffic_cache:
+            traffic_cache[key] = traffic_at(
+                (leg.from_.lat, leg.from_.lon), (leg.to.lat, leg.to.lon), leg.depart
+            )
+        return traffic_cache[key]
 
     for journey in journeys:
         city = str(journey.city)
@@ -234,7 +261,7 @@ def build_batches(
                         safety_positions.append(plan.batches["safety"].add(item))
             else:
                 if k == "road":
-                    if item := eta_item(city, leg, ctx, w):
+                    if item := eta_item(city, leg, ctx, w, api_eta_min=traffic_eta(leg)):
                         plan.ref(jid, leg.leg_id, "eta", plan.batches["eta"].add(item))
                     if leg.leg_id not in miles:
                         position = plan.batches["fare"].add(fare_item(city, leg))

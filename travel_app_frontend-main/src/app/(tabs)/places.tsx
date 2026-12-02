@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,8 +17,13 @@ import { MapView, type MapCoordinate } from '@/components/MapView';
 import { usePlanStore } from '@/store/plan';
 import { usePrefsStore } from '@/store/prefs';
 import { useAppTheme } from '@/theme';
-import type { LatLon, PlaceRef } from '@/types';
-import { DEFAULT_CITY_LOCATION, getDefaultCenterForCoords } from '@/utils/cities';
+import type { PlaceRef } from '@/types';
+import {
+  DEFAULT_CITY_LOCATION,
+  getDefaultCenterForCoords,
+  isInsideSupportedCities,
+} from '@/utils/cities';
+import { detectCurrentGps, haversineDistanceM } from '@/utils/location';
 
 export default function PlacesScreen() {
   const { t } = useTranslation();
@@ -39,14 +43,21 @@ export default function PlacesScreen() {
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+  const searchCenter =
+    currentOrigin && isInsideSupportedCities(currentOrigin.lat, currentOrigin.lon)
+      ? { lat: currentOrigin.lat, lon: currentOrigin.lon }
+      : DEFAULT_CITY_LOCATION;
 
   useEffect(() => {
     setQueryText('');
     setDebouncedQuery('');
     setShowMapPicker(false);
+    setLocationNotice(null);
   }, [selectionTarget]);
 
   useEffect(() => {
+    setLocationNotice(null);
     const timer = setTimeout(() => {
       setDebouncedQuery(queryText.trim());
     }, 300);
@@ -54,13 +65,13 @@ export default function PlacesScreen() {
   }, [queryText]);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['places', debouncedQuery, language],
+    queryKey: ['places', debouncedQuery, language, searchCenter.lat, searchCenter.lon],
     queryFn: () =>
       suggestPlaces({
         q: debouncedQuery,
         lang: language,
-        lat: DEFAULT_CITY_LOCATION.lat,
-        lon: DEFAULT_CITY_LOCATION.lon,
+        lat: searchCenter.lat,
+        lon: searchCenter.lon,
       }),
     retry: false,
   });
@@ -80,24 +91,73 @@ export default function PlacesScreen() {
   };
 
   const handleUseMyLocation = async () => {
+    setLocationNotice(null);
     setLocating(true);
-    let coords: LatLon = { ...DEFAULT_CITY_LOCATION };
     try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status === 'granted') {
-        const pos = await Location.getCurrentPositionAsync({});
-        coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      const gps = await detectCurrentGps(true);
+      if (!gps.coords) {
+        setLocationNotice(t('places.locationDenied'));
+        return;
       }
-    } catch {
-      // Fallback to Pune default coordinates on web/denied GPS
+      if (!isInsideSupportedCities(gps.coords.lat, gps.coords.lon)) {
+        setLocationNotice(t('errors.outsideCities'));
+        return;
+      }
+      await commitPlace({
+        name: t('plan.myLocation'),
+        lat: gps.coords.lat,
+        lon: gps.coords.lon,
+      });
     } finally {
       setLocating(false);
     }
+  };
 
+  const handleUseTypedAddress = async () => {
+    const q = queryText.trim();
+    if (!q) return;
+    setLocationNotice(null);
+    let suggestions = debouncedQuery === q && data?.suggestions ? data.suggestions : null;
+    if (!suggestions) {
+      setLocating(true);
+      try {
+        const res = await suggestPlaces({
+          q,
+          lang: language,
+          lat: searchCenter.lat,
+          lon: searchCenter.lon,
+        });
+        suggestions = res.suggestions;
+      } catch {
+        suggestions = [];
+      } finally {
+        setLocating(false);
+      }
+    }
+    if (!suggestions || suggestions.length === 0) {
+      setLocationNotice(t('places.addressNotFound', { address: q }));
+      return;
+    }
+    if (suggestions.length >= 2) {
+      const first = suggestions[0];
+      const second = suggestions[1];
+      const distM = haversineDistanceM(
+        { lat: first.lat, lon: first.lon },
+        { lat: second.lat, lon: second.lon }
+      );
+      const firstHead = first.name.split(',')[0].trim().toLowerCase();
+      const secondHead = second.name.split(',')[0].trim().toLowerCase();
+      if (distM > 3000 && firstHead !== secondHead) {
+        setLocationNotice(t('places.ambiguousMatches'));
+        return;
+      }
+    }
+    const chosen = suggestions[0];
     await commitPlace({
-      name: t('plan.myLocation'),
-      lat: coords.lat,
-      lon: coords.lon,
+      place_id: chosen.place_id,
+      name: chosen.name,
+      lat: chosen.lat,
+      lon: chosen.lon,
     });
   };
 
@@ -150,17 +210,30 @@ export default function PlacesScreen() {
             ]}
           />
 
+          {locationNotice ? (
+            <View
+              testID="places-location-error"
+              style={[
+                styles.actionRow,
+                {
+                  backgroundColor: theme.colors.warningBg,
+                  borderColor: theme.colors.warningBorder,
+                  borderRadius: theme.radii.md,
+                  padding: theme.spacing.md,
+                },
+              ]}
+            >
+              <Text style={[theme.typography.caption, { color: theme.colors.warningText }]}>
+                {locationNotice}
+              </Text>
+            </View>
+          ) : null}
+
           {trimmedQuery.length > 0 ? (
             <Pressable
               testID="places-use-typed-address"
               accessibilityRole="button"
-              onPress={() =>
-                void commitPlace({
-                  name: trimmedQuery,
-                  lat: DEFAULT_CITY_LOCATION.lat,
-                  lon: DEFAULT_CITY_LOCATION.lon,
-                })
-              }
+              onPress={() => void handleUseTypedAddress()}
               style={[
                 styles.actionRow,
                 {
@@ -255,9 +328,9 @@ export default function PlacesScreen() {
             ) : !data || data.suggestions.length === 0 ? (
               <EmptyOrErrorState variant="empty" message={t('places.empty')} />
             ) : (
-              data.suggestions.map((place) => (
+              data.suggestions.map((place, idx) => (
                 <Pressable
-                  key={place.place_id}
+                  key={`${place.place_id}-${idx}`}
                   testID={`place-suggestion-${place.place_id}`}
                   accessibilityRole="button"
                   onPress={() =>

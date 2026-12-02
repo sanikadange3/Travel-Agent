@@ -6,22 +6,34 @@ import { ApiError, planTrip } from '@/api';
 import { deriveEndpointsFromPlan } from '@/api/adapter';
 import { CrowdBadge } from '@/components/CrowdBadge';
 import { EmptyOrErrorState } from '@/components/EmptyOrErrorState';
-import { EstimateTag } from '@/components/EstimateTag';
 import { usePlanStore } from '@/store/plan';
 import { usePrefsStore } from '@/store/prefs';
 import { useAppTheme } from '@/theme';
-import type { WhatIfOption } from '@/types';
+import type { CrowdLevel, WhatIfOption } from '@/types';
 import { DEFAULT_CITY_LOCATION } from '@/utils/cities';
 import { formatInr, formatProbabilityPct } from '@/utils/format';
 import { buildFormPlanRequest } from '@/utils/planRequest';
 import { formatDurationMin, formatIstTime } from '@/utils/time';
 
 const SCENARIO_LABEL_KEYS: Record<WhatIfOption['scenario'], string> = {
+  leave_minus_20: 'whatif.leaveMinus20',
   leave_now: 'whatif.leaveNow',
   leave_plus_20: 'whatif.leavePlus20',
   peak: 'whatif.peak',
   after_peak: 'whatif.afterPeak',
 };
+
+const CROWD_ORDER: Record<CrowdLevel, number> = {
+  Low: 0,
+  Medium: 1,
+  High: 2,
+};
+
+function computeReachIso(departIso: string, timeMin: number): string {
+  const departMs = Date.parse(departIso);
+  if (Number.isNaN(departMs)) return departIso;
+  return new Date(departMs + Math.round(timeMin) * 60000).toISOString();
+}
 
 export interface WhatIfPanelProps {
   onApplied?: () => void;
@@ -67,8 +79,54 @@ export function WhatIfPanel({ onApplied }: WhatIfPanelProps) {
 
   const activeItem =
     scenarios.find((item) => item.scenario === selectedScenario) ?? scenarios[0];
+  const baselineItem =
+    scenarios.find((item) => item.scenario === 'leave_now') ?? scenarios[0];
   const showPOnTime = config?.feature_flags.show_p_on_time ?? true;
-  const warnings = lastResponse.warnings;
+
+  const describeDeltas = (item: WhatIfOption) => {
+    const timeDelta = Math.round(item.time_min - baselineItem.time_min);
+    const costDelta = Math.round(item.cost_inr - baselineItem.cost_inr);
+    const crowdDelta = CROWD_ORDER[item.crowd_level] - CROWD_ORDER[baselineItem.crowd_level];
+
+    const timeText =
+      timeDelta < 0
+        ? t('whatif.saveTime', { min: Math.abs(timeDelta) })
+        : timeDelta > 0
+          ? t('whatif.longerTime', { min: timeDelta })
+          : t('whatif.sameTime');
+
+    const costText =
+      costDelta < 0
+        ? t('whatif.saveMoney', { amount: Math.abs(costDelta) })
+        : costDelta > 0
+          ? t('whatif.moreMoney', { amount: costDelta })
+          : t('whatif.sameMoney');
+
+    const crowdText =
+      crowdDelta < 0
+        ? t('whatif.lessCrowded', {
+            from: t(`crowd.${baselineItem.crowd_level}`),
+            to: t(`crowd.${item.crowd_level}`),
+          })
+        : crowdDelta > 0
+          ? t('whatif.moreCrowded', {
+              from: t(`crowd.${baselineItem.crowd_level}`),
+              to: t(`crowd.${item.crowd_level}`),
+            })
+          : t('whatif.sameCrowd');
+
+    return {
+      timeDelta,
+      costDelta,
+      crowdDelta,
+      timeText,
+      costText,
+      crowdText,
+    };
+  };
+
+  const activeDeltas = describeDeltas(activeItem);
+  const activeReachIso = computeReachIso(activeItem.depart_time, activeItem.time_min);
 
   const handleUseTime = async (isRetry = false) => {
     const { origin: activeOrigin, destination: activeDestination } = deriveEndpointsFromPlan(
@@ -183,41 +241,154 @@ export function WhatIfPanel({ onApplied }: WhatIfPanelProps) {
         <Text style={[theme.typography.heading, { color: theme.colors.text }]}>
           {t('whatif.departAt', { time: formatIstTime(activeItem.depart_time, language) })}
         </Text>
+        <Text style={[theme.typography.caption, { color: theme.colors.primary }]}>
+          {t('whatif.departReach', {
+            depart: formatIstTime(activeItem.depart_time, language),
+            arrive: formatIstTime(activeReachIso, language),
+          })}
+        </Text>
 
         <View style={styles.rowInline}>
           <Text style={[theme.typography.body, { color: theme.colors.text }]}>
             {formatDurationMin(activeItem.time_min)}
           </Text>
-          {warnings.includes('delay_is_estimate') || warnings.includes('traffic_unavailable') ? (
-            <EstimateTag testID="whatif-delay-estimate-tag" />
-          ) : null}
           <Text style={[theme.typography.body, { color: theme.colors.primary }]}>
-            {formatInr(
-              activeItem.cost_inr,
-              warnings.includes('fare_is_estimate'),
-              language
-            )}
+            {formatInr(activeItem.cost_inr, false, language)}
           </Text>
-          {warnings.includes('fare_is_estimate') ? (
-            <EstimateTag testID="whatif-fare-estimate-tag" />
-          ) : null}
         </View>
 
         <View style={styles.rowInline}>
-          <CrowdBadge
-            level={activeItem.crowd_level}
-            isEstimate={warnings.includes('crowd_is_estimate')}
-          />
+          <CrowdBadge level={activeItem.crowd_level} />
           {showPOnTime ? (
             <View style={styles.rowInline}>
               <Text style={[theme.typography.caption, { color: theme.colors.text }]}>
                 {t('results.onTime', { pct: formatProbabilityPct(activeItem.p_on_time) })}
               </Text>
-              <EstimateTag testID="whatif-ontime-estimate-tag" />
             </View>
           ) : null}
         </View>
+
+        {activeItem.scenario !== baselineItem.scenario ? (
+          <View
+            testID="whatif-savings-box"
+            style={[
+              styles.savingsBox,
+              {
+                backgroundColor: theme.colors.surfaceElevated,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.md,
+                padding: theme.spacing.sm,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                theme.typography.label,
+                {
+                  color:
+                    activeDeltas.timeDelta < 0
+                      ? theme.colors.success
+                      : activeDeltas.timeDelta > 0
+                        ? theme.colors.warningText
+                        : theme.colors.textMuted,
+                },
+              ]}
+            >
+              {activeDeltas.timeText}
+            </Text>
+            <Text
+              style={[
+                theme.typography.label,
+                {
+                  color:
+                    activeDeltas.costDelta < 0
+                      ? theme.colors.success
+                      : activeDeltas.costDelta > 0
+                        ? theme.colors.warningText
+                        : theme.colors.textMuted,
+                },
+              ]}
+            >
+              {activeDeltas.costText}
+            </Text>
+            <Text
+              style={[
+                theme.typography.label,
+                {
+                  color:
+                    activeDeltas.crowdDelta < 0
+                      ? theme.colors.success
+                      : activeDeltas.crowdDelta > 0
+                        ? theme.colors.danger
+                        : theme.colors.textMuted,
+                },
+              ]}
+            >
+              {activeDeltas.crowdText}
+            </Text>
+          </View>
+        ) : null}
       </View>
+
+      {scenarios.length > 1 ? (
+        <View
+          testID="whatif-comparison-list"
+          style={[
+            styles.card,
+            {
+              backgroundColor: theme.colors.surface,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.lg,
+              padding: theme.spacing.md,
+            },
+          ]}
+        >
+          <Text style={[theme.typography.label, { color: theme.colors.text }]}>
+            {t('whatif.compareAllTitle')}
+          </Text>
+          {scenarios.map((item) => {
+            const deltas = describeDeltas(item);
+            const reachIso = computeReachIso(item.depart_time, item.time_min);
+            const isSelected = item.scenario === activeItem.scenario;
+            return (
+              <Pressable
+                key={`compare-${item.scenario}`}
+                accessibilityRole="button"
+                onPress={() => setSelectedScenario(item.scenario)}
+                style={[
+                  styles.compareRow,
+                  {
+                    backgroundColor: isSelected
+                      ? theme.colors.surfaceElevated
+                      : theme.colors.background,
+                    borderColor: isSelected ? theme.colors.primary : theme.colors.border,
+                    borderRadius: theme.radii.md,
+                    padding: theme.spacing.sm,
+                  },
+                ]}
+              >
+                <View style={styles.compareRowTop}>
+                  <Text style={[theme.typography.label, { color: theme.colors.text }]}>
+                    {t(SCENARIO_LABEL_KEYS[item.scenario])} ·{' '}
+                    {formatIstTime(item.depart_time, language)} →{' '}
+                    {formatIstTime(reachIso, language)}
+                  </Text>
+                  <Text style={[theme.typography.label, { color: theme.colors.primary }]}>
+                    {formatDurationMin(item.time_min)} · {formatInr(item.cost_inr, false, language)}
+                  </Text>
+                </View>
+                <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>
+                  {t(`crowd.${item.crowd_level}`)} ·{' '}
+                  {t('results.onTime', { pct: formatProbabilityPct(item.p_on_time) })}
+                  {item.scenario !== baselineItem.scenario
+                    ? ` · ${deltas.timeText} · ${deltas.costText}`
+                    : ''}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
       {lastResponse.latest_safe_departure ? (
         <Text
@@ -311,6 +482,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
+  },
+  savingsBox: {
+    borderWidth: 1,
+    gap: 4,
+  },
+  compareRow: {
+    borderWidth: 1,
+    gap: 4,
+  },
+  compareRowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   useBtn: {
     paddingVertical: 14,

@@ -34,7 +34,9 @@
             "distance_m": 350,
             "stop_sequence": null,
             "stops_total": null,
-            "route_short_name": null
+            "route_short_name": null,
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l2",
@@ -60,7 +62,9 @@
             "distance_m": 15200,
             "stop_sequence": 12,
             "stops_total": 30,
-            "route_short_name": "125"
+            "route_short_name": "125",
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l3",
@@ -86,7 +90,9 @@
             "distance_m": 120,
             "stop_sequence": null,
             "stops_total": null,
-            "route_short_name": null
+            "route_short_name": null,
+            "crowd_level": null,
+            "cost_inr": null
           }
         ],
         "transfers": 0,
@@ -202,7 +208,9 @@
             "distance_m": 350,
             "stop_sequence": null,
             "stops_total": null,
-            "route_short_name": null
+            "route_short_name": null,
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l2",
@@ -228,7 +236,9 @@
             "distance_m": 13900,
             "stop_sequence": 12,
             "stops_total": 30,
-            "route_short_name": "125"
+            "route_short_name": "125",
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l3",
@@ -254,7 +264,9 @@
             "distance_m": 1100,
             "stop_sequence": null,
             "stops_total": null,
-            "route_short_name": null
+            "route_short_name": null,
+            "crowd_level": null,
+            "cost_inr": null
           }
         ],
         "transfers": 0,
@@ -358,7 +370,9 @@
             "distance_m": 200,
             "stop_sequence": null,
             "stops_total": null,
-            "route_short_name": null
+            "route_short_name": null,
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l2",
@@ -384,7 +398,9 @@
             "distance_m": 7800,
             "stop_sequence": 4,
             "stops_total": 22,
-            "route_short_name": "110"
+            "route_short_name": "110",
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l3",
@@ -410,7 +426,9 @@
             "distance_m": 150,
             "stop_sequence": null,
             "stops_total": null,
-            "route_short_name": null
+            "route_short_name": null,
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l4",
@@ -436,7 +454,9 @@
             "distance_m": 9100,
             "stop_sequence": 7,
             "stops_total": 19,
-            "route_short_name": "5"
+            "route_short_name": "5",
+            "crowd_level": null,
+            "cost_inr": null
           },
           {
             "leg_id": "l5",
@@ -462,7 +482,9 @@
             "distance_m": 120,
             "stop_sequence": null,
             "stops_total": null,
-            "route_short_name": null
+            "route_short_name": null,
+            "crowd_level": null,
+            "cost_inr": null
           }
         ],
         "transfers": 1,

@@ -32,7 +32,7 @@ jest.mock('@react-native-community/slider', () => {
   };
 });
 
-describe('Task 3 & 4: Complete Estimate tags (S07-S10) and 30-card Results performance', () => {
+describe('Estimate removal (S07-S10), WhatIf savings deltas, and 30-card Results performance', () => {
   beforeEach(async () => {
     await act(async () => {
       await i18n.changeLanguage('en');
@@ -54,7 +54,7 @@ describe('Task 3 & 4: Complete Estimate tags (S07-S10) and 30-card Results perfo
     await cleanup();
   });
 
-  test('S07 JourneyCard shows Estimate tags on crowd, seat, safety, fare, on-time, and auto/cab when traffic_unavailable', async () => {
+  test('S07 JourneyCard hides all Estimate tags and clearly shows Best overall, time, cost, and crowd', async () => {
     const baseRec = (planOkFixture as PlanResponse).recommendations[0];
     const recWithAutoAndCab = {
       ...baseRec,
@@ -85,102 +85,84 @@ describe('Task 3 & 4: Complete Estimate tags (S07-S10) and 30-card Results perfo
       />
     );
 
-    expect(view.getByTestId('crowd-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('seat-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('safety-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('fare-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('ontime-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('time-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('mode-traffic-estimate-2')).toBeTruthy();
-    expect(view.getByTestId('mode-traffic-estimate-3')).toBeTruthy();
+    expect(view.queryByTestId('crowd-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('seat-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('safety-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('fare-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('ontime-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('time-estimate-tag')).toBeNull();
+    expect(view.queryByText(/Estimate/i)).toBeNull();
+    expect(view.getByText(/Best overall/)).toBeTruthy();
+    expect(view.getByTestId('journey-cost-j_001').props.children).toBe('Rs 45');
   });
 
-  test('S08 RouteDetail shows Estimate tags on metrics, auto/cab legs under traffic_unavailable, and last-mile auto fare', async () => {
+  test('S08 RouteDetail renders overview, upcoming buses, and zero Estimate tags', async () => {
     const base = planOkFixture as PlanResponse;
-    const recWithAutoLastMile = {
-      ...base.recommendations[0],
-      journey: {
-        ...base.recommendations[0].journey,
-        last_mile: {
-          mode: 'auto' as const,
-          distance_m: 1200,
-          wait_min: 4,
-          auto_availability_prob: 0.72,
-          cost_inr: 25,
-          is_estimate: false,
-        },
-      },
-    };
     usePlanStore.setState({
       lastResponse: {
         ...base,
-        recommendations: [recWithAutoLastMile],
         warnings: ['crowd_is_estimate', 'delay_is_estimate', 'fare_is_estimate', 'traffic_unavailable'],
       },
     });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ journeyId: 'j_001' });
 
     const view = await render(<RouteDetailScreen />);
-    expect(view.getByTestId('route-delay-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('route-fare-estimate-tag')).toBeTruthy();
-    expect(view.getAllByTestId('crowd-estimate-tag').length).toBeGreaterThanOrEqual(2);
-    expect(view.getByTestId('route-seat-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('safety-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('route-ontime-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('lastmile-estimate-tag-1')).toBeTruthy();
-    expect(view.getByTestId('leg-traffic-estimate-2')).toBeTruthy();
-    expect(view.getByTestId('leg-fare-estimate-2')).toBeTruthy();
+    expect(view.getByTestId('route-overview-card')).toBeTruthy();
+    expect(view.getByTestId('route-upcoming-buses-card')).toBeTruthy();
+    expect(view.queryByTestId('route-delay-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('route-fare-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('crowd-estimate-tag')).toBeNull();
+    expect(view.queryByText(/Estimate/i)).toBeNull();
   });
 
-  test('S09 NextBus shows Schedule based tag for both estimate_from_schedule and live_bus_missing plus seat/on-time Estimate tags', async () => {
+  test('S09 NextBus shows buses without Estimate or Schedule based pills', async () => {
     const base = planOkFixture as PlanResponse;
 
     usePlanStore.setState({
       lastResponse: {
         ...base,
-        warnings: ['crowd_is_estimate'],
+        warnings: ['crowd_is_estimate', 'live_bus_missing'],
         next_bus_advice: {
           ...base.next_bus_advice!,
           reason_code: 'estimate_from_schedule',
         },
       },
     });
-    const scheduleByReason = await render(<NextBusPanel />);
-    expect(scheduleByReason.getByTestId('nextbus-schedule-tag')).toBeTruthy();
-    expect(scheduleByReason.getByTestId('nextbus-schedule-item-0')).toBeTruthy();
-    expect(scheduleByReason.getByTestId('nextbus-ontime-estimate-tag')).toBeTruthy();
-    expect(scheduleByReason.getByTestId('nextbus-seat-estimate-0')).toBeTruthy();
-    expect(scheduleByReason.getAllByTestId('crowd-estimate-tag').length).toBeGreaterThan(0);
-    await cleanup();
-
-    usePlanStore.setState({
-      lastResponse: {
-        ...base,
-        warnings: ['live_bus_missing'],
-        next_bus_advice: {
-          ...base.next_bus_advice!,
-          reason_code: 'lower_crowd_higher_on_time',
-        },
-      },
-    });
-    const scheduleByWarning = await render(<NextBusPanel />);
-    expect(scheduleByWarning.getByTestId('nextbus-schedule-tag')).toBeTruthy();
+    const view = await render(<NextBusPanel />);
+    expect(view.getByTestId('nextbus-item-0')).toBeTruthy();
+    expect(view.queryByTestId('nextbus-schedule-tag')).toBeNull();
+    expect(view.queryByTestId('nextbus-ontime-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('crowd-estimate-tag')).toBeNull();
   });
 
-  test('S10 WhatIf shows Estimate tags for delay/traffic_unavailable, fare, crowd, and on-time chance', async () => {
+  test('S10 WhatIf shows 20 min earlier/later savings comparison vs now and zero Estimate pills', async () => {
     const base = planOkFixture as PlanResponse;
     usePlanStore.setState({
       lastResponse: {
         ...base,
+        what_if: [
+          {
+            scenario: 'leave_minus_20',
+            depart_time: '2026-11-26T07:40:00+05:30',
+            time_min: 38,
+            cost_inr: 35,
+            crowd_level: 'Low',
+            p_on_time: 0.94,
+          },
+          ...base.what_if,
+        ],
         warnings: ['traffic_unavailable', 'fare_is_estimate', 'crowd_is_estimate'],
       },
     });
 
     const view = await render(<WhatIfPanel />);
-    expect(view.getByTestId('whatif-delay-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('whatif-fare-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('crowd-estimate-tag')).toBeTruthy();
-    expect(view.getByTestId('whatif-ontime-estimate-tag')).toBeTruthy();
+    expect(view.queryByTestId('whatif-delay-estimate-tag')).toBeNull();
+    expect(view.queryByTestId('whatif-fare-estimate-tag')).toBeNull();
+    expect(view.getByTestId('whatif-tab-leave_minus_20')).toBeTruthy();
+    expect(view.getByTestId('whatif-savings-box')).toBeTruthy();
+    expect(view.getByTestId('whatif-comparison-list')).toBeTruthy();
+    expect(view.getAllByText(/Save 8 min faster/).length).toBeGreaterThanOrEqual(1);
+    expect(view.getAllByText(/Save Rs 10/).length).toBeGreaterThanOrEqual(1);
   });
 
   test('ResultsScreen renders 30-card fixture in FlatList quickly with smooth scrolling', async () => {

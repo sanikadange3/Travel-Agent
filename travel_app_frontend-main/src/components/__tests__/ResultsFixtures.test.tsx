@@ -58,7 +58,8 @@ describe('S07 Results & WarningsBanner across all plan fixtures', () => {
 
     const { getByTestId, queryByTestId, getByText } = await render(<ResultsScreen />);
 
-    expect(getByTestId('warnings-banner')).toBeTruthy();
+    expect(queryByTestId('warnings-banner')).toBeNull();
+    expect(getByTestId('results-quick-picks')).toBeTruthy();
     expect(getByTestId('results-explanation-card')).toBeTruthy();
     expect(queryByTestId('results-audio-button')).toBeNull();
     expect(getByTestId('results-next-bus-strip')).toBeTruthy();

@@ -14,6 +14,7 @@ from app.schemas.common import (
     TRANSIT_MODES,
     Accessibility,
     City,
+    CrowdLevel,
     IstDatetime,
     Metres,
     Minutes,
@@ -58,6 +59,8 @@ class Leg(StrictModel):
     stop_sequence: int | None = Field(default=None, ge=1)
     stops_total: int | None = Field(default=None, ge=1)
     route_short_name: str | None = Field(default=None, description="display only (O3)")
+    crowd_level: CrowdLevel | None = Field(default=None, description="display only (O3)")
+    cost_inr: Rupees | None = Field(default=None, description="display only (O3)")
 
     @model_validator(mode="after")
     def _consistent(self) -> Leg:

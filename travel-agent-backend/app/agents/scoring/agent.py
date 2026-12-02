@@ -50,9 +50,10 @@ from app.agents.scoring.inputs import (
     item_key,
 )
 from app.clients.model_client import STUB_WARNING, CacheUse, ModelClient
+from app.clients.traffic_client import TrafficClient
 from app.clients.weather_client import WeatherClient
 from app.core.config import Settings, get_settings
-from app.schemas.common import Mode
+from app.schemas.common import CrowdLevel, Mode
 from app.schemas.journey import Journey
 from app.schemas.request import ParsedRequest
 from app.schemas.scoring import Metrics, ScoredJourney
@@ -197,6 +198,19 @@ def score_journey(
         metrics=metrics,
         model_versions=versions,
     )
+    leg_details: dict[str, tuple[CrowdLevel | None, float | None]] = {}
+    for leg in journey.legs:
+        out = outcomes[leg.leg_id]
+        leg_crowd = CrowdLevel(out.crowd.crowd_level) if out.crowd is not None else None
+        leg_cost = (
+            0.0
+            if leg.mode == Mode.walk
+            else (round(out.fare_inr, 2) if out.fare_inr is not None else None)
+        )
+        if leg_crowd is not None or leg_cost is not None:
+            leg_details[leg.leg_id] = (leg_crowd, leg_cost)
+    if leg_details:
+        scored.set_leg_details(leg_details)
     if not cost.is_known:
         scored.mark_cost_unknown()
     return scored, rail_table
@@ -209,6 +223,7 @@ async def run(
     session: AsyncSession | None = None,
     models: ModelClient | None = None,
     weather: WeatherClient | None = None,
+    traffic: TrafficClient | None = None,
     settings: Settings | None = None,
     warnings: list[str] | None = None,
     transit: TransitAnswers | None = None,
@@ -223,7 +238,10 @@ async def run(
     cfg = settings or get_settings()
     journeys = list(journeys)
     client = models or ModelClient(settings=cfg)
+    own_weather = weather is None
+    own_traffic = traffic is None
     weather = weather or WeatherClient(settings=cfg, cache=client.cache)
+    traffic = traffic or TrafficClient(settings=cfg, cache=client.cache)
     if transit is not None:
         ctx = transit.context
     elif session is not None:
@@ -231,7 +249,12 @@ async def run(
     else:
         ctx = ScoringContext()
     plan = build_batches(
-        journeys, parsed_request.constraints.arrive_by, cfg.default_slack_min, ctx, weather.at
+        journeys,
+        parsed_request.constraints.arrive_by,
+        cfg.default_slack_min,
+        ctx,
+        weather.at,
+        traffic_at=traffic.eta_min,
     )
     known = transit.answers if transit is not None else {}
 
@@ -252,12 +275,16 @@ async def run(
     finally:
         if own_models:
             client.close()
+        if own_weather:
+            weather.close()
+        if own_traffic:
+            traffic.close()
     answers = dict(zip(MODELS, results, strict=True))
 
     codes = list(transit.warnings) if transit is not None else []
     codes += [a.warning for a in answers.values() if a.warning]
-    if plan.batches["eta"].items:
-        codes.append("traffic_unavailable")  # api_eta_min is null until traffic_client exists
+    if any(item.get("api_eta_min") is None for item in plan.batches["eta"].items):
+        codes.append("traffic_unavailable")
     scored: list[ScoredJourney] = []
     for journey in journeys:
         result, rail_table = score_journey(journey, plan, answers, parsed_request, cfg)

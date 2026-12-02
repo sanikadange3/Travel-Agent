@@ -359,7 +359,7 @@ async def _transit_scoring(state: OrchestratorState, deps: Deps) -> Update:
     async with session_of(deps) as session:
         answers = await scoring.score_transit(
             state["candidates"], parsed, session=session, models=deps.models,
-            settings=deps.settings,
+            weather=deps.weather, settings=deps.settings,
         )  # fmt: skip
     return {"transit_scores": answers}
 
@@ -380,14 +380,14 @@ async def _finish_scoring(state: OrchestratorState, deps: Deps) -> Update:
     warnings: list[str] = []
     if transit is not None:  # its database context is reused: no session needed
         scored = await scoring.run(
-            journeys, parsed, models=deps.models, settings=deps.settings, warnings=warnings,
-            transit=transit,
+            journeys, parsed, models=deps.models, weather=deps.weather, traffic=deps.traffic,
+            settings=deps.settings, warnings=warnings, transit=transit,
         )  # fmt: skip
     else:
         async with session_of(deps) as session:
             scored = await scoring.run(
-                journeys, parsed, session=session, models=deps.models, settings=deps.settings,
-                warnings=warnings,
+                journeys, parsed, session=session, models=deps.models, weather=deps.weather,
+                traffic=deps.traffic, settings=deps.settings, warnings=warnings,
             )  # fmt: skip
     return {"enriched": journeys, "scored": scored, "warnings": warnings}
 
@@ -417,6 +417,8 @@ async def _next_bus_what_if(state: OrchestratorState, deps: Deps) -> Update:
         models=deps.models,
         settings=deps.settings,
         transit=state["transit_scores"],
+        weather=deps.weather,
+        traffic=deps.traffic,
     )
     return {
         "next_bus": result.next_bus_advice,

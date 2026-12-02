@@ -5,7 +5,6 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CrowdBadge } from '@/components/CrowdBadge';
 import { EmptyOrErrorState } from '@/components/EmptyOrErrorState';
-import { EstimateTag } from '@/components/EstimateTag';
 import { LegTimeline } from '@/components/LegTimeline';
 import { MapView, type MapCoordinate } from '@/components/MapView';
 import { ModelTransparencySheet } from '@/components/ModelTransparencySheet';
@@ -17,9 +16,9 @@ import { usePrefsStore } from '@/store/prefs';
 import { useAppTheme } from '@/theme';
 import type { LastMileSegment } from '@/types';
 import { getDefaultCenterForCoords } from '@/utils/cities';
-import { formatDistance, formatInr, formatProbabilityPct } from '@/utils/format';
+import { formatDistance, formatInr, formatProbabilityPct, mapReasonCode } from '@/utils/format';
 import { classifyModelVersion } from '@/utils/model_labels';
-import { formatIstTime } from '@/utils/time';
+import { formatDurationMin, formatIstTime } from '@/utils/time';
 
 function renderAccessibilityLabel(
   value: string | undefined,
@@ -40,6 +39,7 @@ export default function RouteDetailScreen() {
   const config = usePrefsStore((s) => s.config);
   const lastResponse = usePlanStore((s) => s.lastResponse);
   const origin = usePlanStore((s) => s.origin);
+  const destination = usePlanStore((s) => s.destination);
   const [compareOpen, setCompareOpen] = useState(false);
   const [nextBusOpen, setNextBusOpen] = useState(false);
   const [whatIfOpen, setWhatIfOpen] = useState(false);
@@ -62,11 +62,17 @@ export default function RouteDetailScreen() {
     );
   }
 
-  const { journey, metrics } = recommendation;
+  const { journey, metrics, reasons, rank } = recommendation;
   const warnings = lastResponse.warnings;
-  const delayIsEstimate = warnings.includes('delay_is_estimate');
-  const crowdIsEstimate = warnings.includes('crowd_is_estimate');
-  const fareIsEstimate = metrics.cost_is_estimate || warnings.includes('fare_is_estimate');
+  const firstLeg = journey.legs[0];
+  const lastLeg = journey.legs[journey.legs.length - 1];
+  const fromPlace =
+    firstLeg?.from_stop_name ?? firstLeg?.stop_name ?? origin?.name ?? firstLeg?.from_stop_id ?? '';
+  const toPlace =
+    lastLeg?.to_stop_name ?? lastLeg?.stop_name ?? destination?.name ?? lastLeg?.to_stop_id ?? '';
+  const translatedReasons = reasons
+    .map((code) => ({ code, label: mapReasonCode(code, t) }))
+    .filter((item) => item.label.length > 0);
 
   // Optional display fields (open item O3): degrade gracefully when missing
   const markers: MapCoordinate[] = journey.legs
@@ -118,6 +124,55 @@ export default function RouteDetailScreen() {
             polyline={firstPolyline}
           />
 
+          {/* Route Overview Card */}
+          <View
+            testID="route-overview-card"
+            style={[
+              styles.card,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.lg,
+                padding: theme.spacing.lg,
+              },
+            ]}
+          >
+            <View style={styles.rowInline}>
+              <Text style={[theme.typography.heading, { color: theme.colors.primary }]}>
+                #{rank}
+                {rank === 1 ? ` · ${t('results.bestOverall')}` : ''}
+              </Text>
+              {translatedReasons.map((r) => (
+                <Text
+                  key={r.code}
+                  style={[theme.typography.caption, { color: theme.colors.primary }]}
+                >
+                  · {r.label}
+                </Text>
+              ))}
+            </View>
+            {fromPlace || toPlace ? (
+              <Text style={[theme.typography.label, { color: theme.colors.text }]}>
+                {fromPlace || '—'} → {toPlace || '—'}
+              </Text>
+            ) : null}
+            {firstLeg && lastLeg ? (
+              <Text style={[theme.typography.body, { color: theme.colors.primary }]}>
+                {t('results.departReach', {
+                  depart: formatIstTime(firstLeg.depart_time, language),
+                  arrive: formatIstTime(lastLeg.arrive_time, language),
+                })}{' '}
+                ({formatDurationMin(metrics.time_min_p50, language)})
+              </Text>
+            ) : null}
+            <View style={styles.rowInline}>
+              <CrowdBadge level={metrics.crowd_level} />
+              <Text style={[theme.typography.heading, { color: theme.colors.primary }]}>
+                {formatInr(metrics.total_cost_inr, false, language)}
+              </Text>
+            </View>
+          </View>
+
           <View style={styles.section}>
             <Text style={[theme.typography.heading, { color: theme.colors.text }]}>
               {t('routeDetail.timelineTitle')}
@@ -148,15 +203,13 @@ export default function RouteDetailScreen() {
                   p90: Math.round(metrics.time_min_p90),
                 })}
               </Text>
-              {delayIsEstimate ? <EstimateTag testID="route-delay-estimate-tag" /> : null}
             </View>
 
             <View style={styles.rowInline}>
               <Text style={[theme.typography.body, { color: theme.colors.text }]}>
                 {t('routeDetail.costTotal')}:{' '}
-                {formatInr(metrics.total_cost_inr, metrics.cost_is_estimate, language)}
+                {formatInr(metrics.total_cost_inr, false, language)}
               </Text>
-              {fareIsEstimate ? <EstimateTag testID="route-fare-estimate-tag" /> : null}
             </View>
 
             {metrics.cost_breakdown ? (
@@ -183,11 +236,10 @@ export default function RouteDetailScreen() {
             ) : null}
 
             <View style={styles.rowInline}>
-              <CrowdBadge level={metrics.crowd_level} isEstimate={crowdIsEstimate} />
+              <CrowdBadge level={metrics.crowd_level} />
               <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>
                 {t('results.seatChance', { pct: formatProbabilityPct(metrics.seat_chance) })}
               </Text>
-              <EstimateTag testID="route-seat-estimate-tag" />
             </View>
 
             <SafetyChip score={metrics.safety_score} factors={metrics.safety_factors} />
@@ -201,7 +253,6 @@ export default function RouteDetailScreen() {
                   <Text style={[theme.typography.caption, { color: theme.colors.text }]}>
                     {t('results.onTime', { pct: formatProbabilityPct(metrics.p_on_time) })}
                   </Text>
-                  <EstimateTag testID="route-ontime-estimate-tag" />
                 </View>
               ) : lastResponse.latest_safe_departure ? (
                 <Text style={[theme.typography.caption, { color: theme.colors.primary }]}>
@@ -217,6 +268,53 @@ export default function RouteDetailScreen() {
               {renderAccessibilityLabel(metrics.accessibility, t)}
             </Text>
           </View>
+
+          {/* Upcoming buses & crowd inline */}
+          {lastResponse.next_bus_advice && lastResponse.next_bus_advice.buses.length > 0 ? (
+            <View
+              testID="route-upcoming-buses-card"
+              style={[
+                styles.card,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.radii.lg,
+                  padding: theme.spacing.lg,
+                },
+              ]}
+            >
+              <Text style={[theme.typography.heading, { color: theme.colors.text }]}>
+                {t('routeDetail.upcomingBusesTitle')}
+              </Text>
+              {lastResponse.next_bus_advice.buses.slice(0, 4).map((bus, idx) => {
+                const arrivalTime = new Date(
+                  Date.now() + Math.round(bus.arrives_in_min) * 60000
+                ).toISOString();
+                return (
+                  <View key={`detail-bus-${idx}`} style={{ gap: 4 }}>
+                    <View style={styles.modelRow}>
+                      <Text style={[theme.typography.label, { color: theme.colors.text }]}>
+                        {t('feedback.busLegLabel', {
+                          route: bus.route_short_name || bus.route_id,
+                        })}{' '}
+                        · {bus.stop_name ?? bus.stop_id}
+                      </Text>
+                      <Text style={[theme.typography.label, { color: theme.colors.primary }]}>
+                        {formatIstTime(arrivalTime, language)} (
+                        {t('nextbus.arrivesIn', { min: Math.round(bus.arrives_in_min) })})
+                      </Text>
+                    </View>
+                    <View style={styles.rowInline}>
+                      <CrowdBadge level={bus.crowd_level} />
+                      <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>
+                        {t('results.seatChance', { pct: formatProbabilityPct(bus.seat_chance) })}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
 
           {/* Last-mile card */}
           {lastMileSegments.length > 0 ? (
@@ -235,20 +333,13 @@ export default function RouteDetailScreen() {
               <Text style={[theme.typography.heading, { color: theme.colors.text }]}>
                 {t('routeDetail.lastMileTitle')}
               </Text>
-              {lastMileSegments.map(({ title, segment }, idx) => {
-                const segmentIsEstimate =
-                  segment.is_estimate ||
-                  (segment.mode === 'auto' && segment.cost_inr !== undefined) ||
-                  (segment.mode === 'auto' && warnings.includes('traffic_unavailable'));
+              {lastMileSegments.map(({ title, segment }) => {
                 return (
                   <View key={title} style={{ gap: 4 }}>
                     <View style={styles.rowInline}>
                       <Text style={[theme.typography.label, { color: theme.colors.primary }]}>
                         {title}: {t(`modes.${segment.mode}`, { defaultValue: segment.mode })}
                       </Text>
-                      {segmentIsEstimate ? (
-                        <EstimateTag testID={`lastmile-estimate-tag-${idx}`} />
-                      ) : null}
                     </View>
                     <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>
                       {formatDistance(segment.distance_m)} ·{' '}
@@ -259,7 +350,7 @@ export default function RouteDetailScreen() {
                           })}`
                         : ''}
                       {segment.cost_inr !== undefined
-                        ? ` · ${formatInr(segment.cost_inr, segmentIsEstimate, language)}`
+                        ? ` · ${formatInr(segment.cost_inr, false, language)}`
                         : ''}
                     </Text>
                   </View>

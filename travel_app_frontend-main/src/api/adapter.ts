@@ -33,6 +33,8 @@ const CITY_PREFIX: Record<string, string> = {
 };
 
 const SCENARIO_MAP: Record<string, WhatIfOption['scenario']> = {
+  'leave -20 min': 'leave_minus_20',
+  leave_minus_20: 'leave_minus_20',
   'leave now': 'leave_now',
   leave_now: 'leave_now',
   'leave +20 min': 'leave_plus_20',

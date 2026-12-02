@@ -39,9 +39,6 @@ export function WarningsBanner({ warnings }: WarningsBannerProps) {
   }, [unknownCodes]);
 
   const messages: string[] = [];
-  if (warnings.some((w) => ESTIMATE_WARNING_CODES.has(w))) {
-    messages.push(t('warnings.estimates'));
-  }
   if (warnings.includes('llm_parse_failed')) {
     messages.push(t('warnings.llm_parse_failed'));
   }

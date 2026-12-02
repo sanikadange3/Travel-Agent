@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CrowdBadge } from '@/components/CrowdBadge';
 import { EmptyOrErrorState } from '@/components/EmptyOrErrorState';
-import { EstimateTag } from '@/components/EstimateTag';
 import { usePlanStore } from '@/store/plan';
+import { usePrefsStore } from '@/store/prefs';
 import { useAppTheme } from '@/theme';
 import { formatProbabilityPct } from '@/utils/format';
+import { formatIstTime } from '@/utils/time';
 
 function getReasonLabel(
   reasonCode: string,
@@ -33,6 +34,7 @@ export interface NextBusPanelProps {
 export function NextBusPanel({ onClose }: NextBusPanelProps) {
   const { t } = useTranslation();
   const theme = useAppTheme();
+  const language = usePrefsStore((s) => s.language);
   const lastResponse = usePlanStore((s) => s.lastResponse);
   const [selectedAction, setSelectedAction] = useState<'take' | 'wait' | null>(null);
 
@@ -80,9 +82,6 @@ export function NextBusPanel({ onClose }: NextBusPanelProps) {
           <Text style={[theme.typography.heading, { color: theme.colors.text, flex: 1 }]}>
             {headline}
           </Text>
-          {isScheduleBased ? (
-            <EstimateTag testID="nextbus-schedule-tag" variant="schedule_based" />
-          ) : null}
         </View>
 
         <Text style={[theme.typography.body, { color: theme.colors.textMuted }]}>
@@ -96,58 +95,56 @@ export function NextBusPanel({ onClose }: NextBusPanelProps) {
                 pct: formatProbabilityPct(advice.p_on_time_if_wait),
               })}
             </Text>
-            <EstimateTag testID="nextbus-ontime-estimate-tag" />
           </View>
         ) : null}
       </View>
 
       <View style={{ gap: theme.spacing.sm }}>
-        {advice.buses.slice(0, 4).map((bus, idx) => (
-          <View
-            key={`${bus.route_id}-${bus.stop_id}-${idx}`}
-            testID={`nextbus-item-${idx}`}
-            style={[
-              styles.busCard,
-              {
-                backgroundColor: theme.colors.surface,
-                borderColor: theme.colors.border,
-                borderRadius: theme.radii.md,
-                padding: theme.spacing.md,
-              },
-            ]}
-          >
-            <View style={styles.busTop}>
-              <Text style={[theme.typography.heading, { color: theme.colors.text }]}>
-                {t('feedback.busLegLabel', { route: bus.route_short_name })}
+        {advice.buses.slice(0, 4).map((bus, idx) => {
+          const arrivalTime = new Date(
+            Date.now() + Math.round(bus.arrives_in_min) * 60000
+          ).toISOString();
+          return (
+            <View
+              key={`${bus.route_id}-${bus.stop_id}-${idx}`}
+              testID={`nextbus-item-${idx}`}
+              style={[
+                styles.busCard,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.radii.md,
+                  padding: theme.spacing.md,
+                },
+              ]}
+            >
+              <View style={styles.busTop}>
+                <Text style={[theme.typography.heading, { color: theme.colors.text }]}>
+                  {t('feedback.busLegLabel', { route: bus.route_short_name || bus.route_id })}
+                </Text>
+                <View style={styles.inlineRow}>
+                  <Text style={[theme.typography.label, { color: theme.colors.primary }]}>
+                    {formatIstTime(arrivalTime, language)} (
+                    {t('nextbus.arrivesIn', { min: Math.round(bus.arrives_in_min) })})
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>
+                {bus.stop_name ?? bus.stop_id}
               </Text>
-              <View style={styles.inlineRow}>
-                <Text style={[theme.typography.label, { color: theme.colors.primary }]}>
-                  {t('nextbus.arrivesIn', { min: Math.round(bus.arrives_in_min) })}
-                </Text>
-                {isScheduleBased ? (
-                  <EstimateTag testID={`nextbus-schedule-item-${idx}`} variant="schedule_based" />
-                ) : null}
+
+              <View style={styles.busMetrics}>
+                <CrowdBadge level={bus.crowd_level} />
+                <View style={styles.inlineRow}>
+                  <Text style={[theme.typography.caption, { color: theme.colors.text }]}>
+                    {t('results.seatChance', { pct: formatProbabilityPct(bus.seat_chance) })}
+                  </Text>
+                </View>
               </View>
             </View>
-
-            <Text style={[theme.typography.caption, { color: theme.colors.textMuted }]}>
-              {bus.stop_name ?? bus.stop_id}
-            </Text>
-
-            <View style={styles.busMetrics}>
-              <CrowdBadge
-                level={bus.crowd_level}
-                isEstimate={warnings.includes('crowd_is_estimate')}
-              />
-              <View style={styles.inlineRow}>
-                <Text style={[theme.typography.caption, { color: theme.colors.text }]}>
-                  {t('results.seatChance', { pct: formatProbabilityPct(bus.seat_chance) })}
-                </Text>
-                <EstimateTag testID={`nextbus-seat-estimate-${idx}`} />
-              </View>
-            </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
 
       {selectedAction ? (

@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     llm_explain_min_ms: int = 1000
     traffic_api_key: str = ""
     weather_api_key: str = ""
+    weather_enabled: bool = False
 
     # Language services (Document 1 "Pre-trained models"). Empty URL = the default
     # implementation: ASR and translation by the LLM (Gemini), speech by gTTS. A URL switches to

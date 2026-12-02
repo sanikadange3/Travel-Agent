@@ -7,7 +7,7 @@ const LOCALE_MAP: Record<Language, string> = {
   mr: 'mr-IN',
 };
 
-export function formatInr(amount: number, isEstimate = false, lang: Language = 'en'): string {
+export function formatInr(amount: number, _isEstimate = false, lang: Language = 'en'): string {
   const rounded = Math.round(amount);
   let formatted: string;
   try {
@@ -17,7 +17,7 @@ export function formatInr(amount: number, isEstimate = false, lang: Language = '
   } catch {
     formatted = String(rounded);
   }
-  return `${isEstimate ? '~' : ''}Rs ${formatted}`;
+  return `Rs ${formatted}`;
 }
 
 export function formatDistance(

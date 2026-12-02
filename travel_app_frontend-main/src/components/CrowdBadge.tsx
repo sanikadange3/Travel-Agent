@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 import { useAppTheme } from '@/theme';
 import type { CrowdLevel } from '@/types';
-import { EstimateTag } from './EstimateTag';
 
 export interface CrowdBadgeProps {
   level: CrowdLevel;
@@ -16,7 +15,7 @@ const CROWD_ICONS: Record<CrowdLevel, string> = {
   High: '●',
 };
 
-export function CrowdBadge({ level, isEstimate = false }: CrowdBadgeProps) {
+export function CrowdBadge({ level }: CrowdBadgeProps) {
   const { t } = useTranslation();
   const theme = useAppTheme();
 
@@ -32,9 +31,7 @@ export function CrowdBadge({ level, isEstimate = false }: CrowdBadgeProps) {
       style={styles.row}
       testID={`crowd-badge-${level}`}
       accessible
-      accessibilityLabel={`${t('results.crowdA11y', { level: t(`crowd.${level}`) })}${
-        isEstimate ? `, ${t('common.estimate')}` : ''
-      }`}
+      accessibilityLabel={t('results.crowdA11y', { level: t(`crowd.${level}`) })}
     >
       <View
         style={[
@@ -51,7 +48,6 @@ export function CrowdBadge({ level, isEstimate = false }: CrowdBadgeProps) {
         </Text>
         <Text style={[theme.typography.caption, { color }]}>{t(`crowd.${level}`)}</Text>
       </View>
-      {isEstimate ? <EstimateTag testID="crowd-estimate-tag" /> : null}
     </View>
   );
 }

@@ -109,7 +109,7 @@ describe('Phase 7 final pass: transparency, a11y, cities, offline, performance, 
 
     await fireEvent.press(view.getByTestId('route-model-transparency-btn'));
     expect(view.getByTestId('model-transparency-sheet')).toBeTruthy();
-    expect(view.getByText('How these estimates work')).toBeTruthy();
+    expect(view.getByText('How these predictions work')).toBeTruthy();
 
     const firstKey = Object.keys(
       (planOkFixture as PlanResponse).recommendations[0].metrics.model_versions
@@ -126,7 +126,7 @@ describe('Phase 7 final pass: transparency, a11y, cities, offline, performance, 
       />
     );
     expect(directSheet.getByText('Learned model')).toBeTruthy();
-    expect(directSheet.getByText('Rule-based estimate')).toBeTruthy();
+    expect(directSheet.getByText('Schedule & fare rules')).toBeTruthy();
   });
 
   test('Night mode theme applies dark surfaces across MapView', async () => {
@@ -144,7 +144,7 @@ describe('Phase 7 final pass: transparency, a11y, cities, offline, performance, 
     const rec = (planOkFixture as PlanResponse).recommendations[0];
     const crowdView = await render(<CrowdBadge level="Medium" isEstimate />);
     expect(crowdView.getByTestId('crowd-badge-Medium').props.accessibilityLabel).toContain(
-      'Crowd level: Medium, Estimate'
+      'Crowd level: Moderately crowded'
     );
     expect(crowdView.getByText('◐', { includeHiddenElements: true })).toBeTruthy();
     await cleanup();
@@ -153,7 +153,7 @@ describe('Phase 7 final pass: transparency, a11y, cities, offline, performance, 
       <SafetyChip score={0.82} factors={['street_lighting', 'main_road']} />
     );
     expect(safetyView.getByTestId('safety-chip').props.accessibilityLabel).toContain(
-      'Safety 0.82, Estimate'
+      'Safety 0.82, street lighting, main road'
     );
     expect(safetyView.getByText('◆', { includeHiddenElements: true })).toBeTruthy();
     await cleanup();

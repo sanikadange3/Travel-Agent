@@ -164,7 +164,7 @@ export interface NextBusOption {
   seat_chance: number;
 }
 export interface WhatIfOption {
-  scenario: "leave_now" | "leave_plus_20" | "peak" | "after_peak";
+  scenario: "leave_minus_20" | "leave_now" | "leave_plus_20" | "peak" | "after_peak";
   depart_time: string;
   time_min: number;
   cost_inr: number;

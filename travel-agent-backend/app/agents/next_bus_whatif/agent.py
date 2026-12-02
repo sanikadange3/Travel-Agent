@@ -54,12 +54,15 @@ from app.agents.next_bus_whatif.whatif import (
     safe_grid,
     shift,
 )
+from app.agents.route_planner.dedupe import boarding_leg
 from app.agents.scoring import TransitAnswers
 from app.agents.scoring.inputs import ScoringContext
 from app.clients.model_client import ModelClient
+from app.clients.traffic_client import TrafficClient
+from app.clients.weather_client import WeatherClient
 from app.core.config import Settings, get_settings
 from app.data.headways import Gaps
-from app.schemas.common import IST
+from app.schemas.common import IST, TRANSIT_MODES
 from app.schemas.journey import Journey
 from app.schemas.request import ParsedRequest
 from app.schemas.response import NextBusAdvice, NextBusOption, WhatIfOption
@@ -124,13 +127,26 @@ def _plan(
     plan = _Plan()
     first = top[0].journey
 
-    found = trips(first)
-    for trip in found:
-        try:
-            plan.trips.append((trip, plan.add(board_trip(first, trip))))
-        except ValueError as exc:
-            log.warning("next_bus: cannot board %s on %s: %s", trip.trip_id, first.journey_id, exc)
-    plan.gaps = trip_gaps(first, found, known_gaps)
+    transit_owner: Journey | None = None
+    found: list[Trip] = []
+    for candidate in top:
+        candidate_trips = trips(candidate.journey)
+        if candidate_trips:
+            transit_owner = candidate.journey
+            found = candidate_trips
+            break
+    if transit_owner is not None:
+        for trip in found:
+            try:
+                plan.trips.append((trip, plan.add(board_trip(transit_owner, trip))))
+            except ValueError as exc:
+                log.warning(
+                    "next_bus: cannot board %s on %s: %s",
+                    trip.trip_id,
+                    transit_owner.journey_id,
+                    exc,
+                )
+        plan.gaps = trip_gaps(transit_owner, found, known_gaps)
 
     for at in times:
         if at.shift_min == 0:
@@ -188,19 +204,43 @@ def _advice(
     outcome = rule.decide(buses, params)
 
     live = bool(live_arrivals) and buses[0].trip_id in (live_arrivals or {})
-    options = [
-        NextBusOption(
-            trip_id=b.trip_id,
-            arrives_in_min=(
-                live_arrivals[b.trip_id]
-                if live and live_arrivals and b.trip_id in live_arrivals
-                else max(0.0, _minutes(b.depart - now))
+    options: list[NextBusOption] = []
+    for b in buses:
+        board = next(
+            (
+                leg
+                for _, jid in plan.trips
+                if (leg := boarding_leg(journeys[jid])) is not None
+                and leg.trip_id == b.trip_id
             ),
-            crowd_level=b.crowd_level,
-            seat_chance=b.seat_chance,
+            None,
         )
-        for b in buses
-    ]
+        route_short = (
+            board.route_short_name
+            if board is not None and board.route_short_name
+            else next(
+                (
+                    leg.route_short_name
+                    for _, jid in plan.trips
+                    for leg in journeys[jid].legs
+                    if leg.mode in TRANSIT_MODES and leg.route_short_name
+                ),
+                None,
+            )
+        )
+        options.append(
+            NextBusOption(
+                trip_id=b.trip_id,
+                arrives_in_min=(
+                    live_arrivals[b.trip_id]
+                    if live and live_arrivals and b.trip_id in live_arrivals
+                    else max(0.0, _minutes(b.depart - now))
+                ),
+                crowd_level=b.crowd_level,
+                seat_chance=b.seat_chance,
+                route_short_name=route_short,
+            )
+        )
     shown = outcome.considered
     if shown is None and len(buses) > 1:
         shown = 1  # nothing compared (bus1 not crowded...): still show the next bus's chance
@@ -257,6 +297,8 @@ async def run(
     *,
     now: datetime | None = None,
     models: ModelClient | None = None,
+    weather: WeatherClient | None = None,
+    traffic: TrafficClient | None = None,
     settings: Settings | None = None,
     transit: TransitAnswers | None = None,
     live_arrivals: Mapping[str, float] | None = None,
@@ -280,6 +322,10 @@ async def run(
     result.top_journey_ids = [c.id for c in top]
     first = top[0].journey
     times = resolve_offsets(now, str(first.city), offsets)
+    if offsets == DEFAULT_OFFSETS and now >= datetime.now(IST) - timedelta(minutes=15):
+        earlier = WhatIfTime("Leave -20 min", now - timedelta(minutes=20), -20.0)
+        if not any(t.depart == earlier.depart for t in times):
+            times.insert(1 if times else 0, earlier)
 
     ctx = transit.context if transit is not None else ScoringContext()
     plan = _plan(top, parsed_request, now, times, ctx.gaps)
@@ -293,6 +339,8 @@ async def run(
                 plan.journeys,
                 parsed_request,
                 models=client,
+                weather=weather,
+                traffic=traffic,
                 settings=cfg,
                 warnings=result.warnings,
                 transit=TransitAnswers(
